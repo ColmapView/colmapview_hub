@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { ESLint } from 'eslint';
+import { runPython } from '../scripts/lib/python.mjs';
 
 const eslint = new ESLint();
 
@@ -31,6 +33,18 @@ test('each runtime can load shared modules and re-export its own code', async ()
   await lint('src/client/page.ts', "export * from './controls'; void import('../shared/model');", []);
   await lint('src/worker/page.ts', "import 'cloudflare:workers'; export * from '../shared/model'; void import('node:crypto');", []);
   await lint('src/shared/model.ts', "export type Page = import('./types').Page; void import(`./theme`);", []);
+});
+
+test('the Python launcher resolves a module and its relative imports from outside the Hub root', () => {
+  const help = execFileSync(process.execPath, ['../scripts/run-python.mjs', '-m', 'scripts.audit.plan_photo_audit', '--help'],
+    { cwd: import.meta.dirname, encoding: 'utf8' });
+  assert.match(help, /--source/);
+});
+
+test('the Python launcher rejects script paths and unqualified modules before execution', () => {
+  for (const args of [['scripts/catalog/component_audit.py'], ['-m', 'component_audit'], ['-m', 'scripts.catalog'], ['-m', 'scripts/catalog/component_audit.py']]) {
+    assert.throws(() => runPython(args), /-m scripts\.<package>\.<module>/);
+  }
 });
 
 test('offline builds and their catalog helpers cannot import operator tools or make direct network reads', async () => {

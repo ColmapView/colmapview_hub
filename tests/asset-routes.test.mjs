@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { URLPattern } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
 
-const { assets } = unstable_readConfig({ config: 'wrangler.jsonc' }, { hideWarnings: true });
+const { assets, vars } = unstable_readConfig({ config: 'wrangler.jsonc' }, { hideWarnings: true });
 const routes = assets.run_worker_first.map(rule => ({
   excluded: rule.startsWith('!'), pattern: new URLPattern({ pathname: rule.replace(/^!/, '') }),
 }));
@@ -28,6 +28,10 @@ function* staticFiles(directory) {
     else if (path !== 'hub/assets' && path !== 'hub/datasets') yield* staticFiles(path);
   }
 }
+
+test('the deployed Worker configuration keeps legacy listing creation explicitly disabled', () => {
+  assert.equal(vars.HUB_LISTINGS_ENABLED, 'false');
+});
 
 test('static Hub files bypass share lookups, including on a checkout without generated assets', () => {
   // Generated trees can be absent or contain many thousands of files. Exercise each URL family instead.

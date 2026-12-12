@@ -76,7 +76,10 @@ test('GitHub gallery keeps browsing, search, metadata and Back on GitHub using p
   const cards = page.locator('#catalog-results [data-entry-id]');
   await expect(cards.first()).toBeVisible();
   expect(new URL(page.url()).origin).toBe(github);
+  await expect(page.locator('form')).toHaveCount(1);
+  await expect(page.locator('form[method="get"]').getByRole('searchbox')).toBeVisible();
   await expect(page.getByRole('searchbox')).toHaveValue('SceauxCastle');
+  await expect(page.locator('input[type="file"], textarea')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Open viewer', exact: true })).toHaveAttribute('href', github + '/latest/');
   expect(google).toEqual([]);
   await page.getByRole('button', { name: 'No thanks', exact: true }).click();
@@ -87,6 +90,7 @@ test('GitHub gallery keeps browsing, search, metadata and Back on GitHub using p
   await page.getByRole('dialog').getByRole('link', { name: 'Full metadata', exact: true }).click();
   await expect(page).toHaveURL(/^https:\/\/colmapview.github.io\/hub\/entry\/\?id=data-/);
   await expect(page.locator('.dataset-overview')).toBeVisible();
+  await expect(page.locator('form, input[type="file"], textarea')).toHaveCount(0);
   await page.goBack();
   await expect(cards.first()).toBeVisible();
   const search = page.getByRole('searchbox');

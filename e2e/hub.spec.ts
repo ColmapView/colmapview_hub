@@ -460,10 +460,13 @@ test('opens a private Drive result directly so the viewer can request access', a
   } finally { await removeLink(page, link); }
 });
 
-test('opens datasets from the Hub home without an upload form or horizontal scroll', async ({ page }) => {
+test('the Hub home only offers catalog search, not a submission or upload form, and fits mobile screens', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   expect((await page.goto('/hub/'))!.status()).toBe(200);
   await expect(page).toHaveURL(/\/hub\/$/);
+  await expect(page.locator('#catalog-results [data-entry-id]').first()).toBeVisible();
+  await expect(page.locator('form')).toHaveCount(1);
+  await expect(page.locator('form[method="get"]').getByRole('searchbox')).toBeVisible();
   await expect(page.locator('input[type="file"], textarea')).toHaveCount(0);
   expect(await noHorizontalScroll(page)).toBe(true);
 });
@@ -612,6 +615,7 @@ test('opens the scene browser directly in the ColmapView frame', async ({ page }
   await page.getByRole('button', { name: /^Metadata for .*basketball.*sparse_native/ }).click();
   await page.getByRole('link', { name: 'Full metadata', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dataset information', exact: true })).toBeVisible();
+  await expect(page.locator('form, input[type="file"], textarea')).toHaveCount(0);
   await expect(page.getByText('License (source metadata)', { exact: true })).toBeVisible();
   await expect(page.locator('main')).toContainText('Not specified');
   await expect(page.locator('main')).toContainText('Verified original photographs');
