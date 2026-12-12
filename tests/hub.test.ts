@@ -271,12 +271,15 @@ describe('three-distinct-miss guard', () => {
 
   it('does not exempt fake crawler User-Agents, and valid social-card fetches add no strikes', async () => {
     const link = await create();
+    const headers = { 'User-Agent': 'Twitterbot/1.0' };
     for (let index = 0; index < 6; index++) {
-      expect((await request(`/${link.id}`, { headers: { 'User-Agent': 'Twitterbot/1.0' } })).status).toBe(200);
-      expect((await request(`/${link.id}/preview.jpg`, { method: 'HEAD', headers: { 'User-Agent': 'Twitterbot/1.0' } })).status).toBe(200);
+      expect((await request(`/${link.id}`, { headers })).status).toBe(200);
+      expect((await request(`/${link.id}/preview.jpg`, { method: 'HEAD', headers })).status).toBe(200);
     }
-    await request('/one'); await request('/two'); await request('/three');
-    expect((await request(`/${link.id}`, { headers: { 'User-Agent': 'Twitterbot/1.0' } })).status).toBe(429);
+    expect((await request('/one', { headers })).status).toBe(404);
+    expect((await request('/two/preview.jpg', { method: 'HEAD', headers })).status).toBe(404);
+    expect((await request('/manage/three', { headers })).status).toBe(429);
+    expect((await request(`/${link.id}`, { headers })).status).toBe(429);
   });
 });
 

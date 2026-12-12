@@ -18,6 +18,7 @@ it('returns a page in requested order using only public catalog rows and fails o
 it('keeps rollback generations across UI-only releases until expiry and never cleans during preparation', async () => {
   const db = env.HUB_DB;
   await db.prepare("INSERT INTO hub_entries(namespace,id,body_json,source_bytes) VALUES('links','user-link','{}',2)").run();
+  await db.prepare("INSERT INTO hub_settings(key,body_json,source_bytes) VALUES('user-setting','{}',2)").run();
   await synchronizeCatalog(db, 'a', rows);
   await synchronizeCatalog(db, 'b', rows);
   await protectCatalog(db, 'a', 'b');
@@ -34,6 +35,7 @@ it('keeps rollback generations across UI-only releases until expiry and never cl
   expect(await catalogSummaries(db, 'c', [0])).toEqual([summary(0)]);
   expect(await db.prepare("SELECT generation FROM catalog_rollbacks WHERE generation = 'a'").first()).toBeNull();
   expect(await db.prepare("SELECT id FROM hub_entries WHERE id='user-link'").first()).toEqual({ id: 'user-link' });
+  expect(await db.prepare("SELECT body_json FROM hub_settings WHERE key='user-setting'").first()).toEqual({ body_json: '{}' });
 });
 
 it('rejects corrupt or mismatched stored summaries before publishing a page', async () => {

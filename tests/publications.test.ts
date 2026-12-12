@@ -15,8 +15,8 @@ const revision = 'a'.repeat(40);
 const source = 'https://huggingface.co/datasets/owner/scene';
 const viewerUrl = `${origin}/?url=${encodeURIComponent(source)}`;
 const body = (overrides: Record<string, unknown> = {}) => ({ ...input({ viewerUrl }), listingAcknowledged: true, turnstileToken: token, ...overrides });
-const submit = (payload = body(), overrides = settings) => request('/api/publications', { method: 'POST',
-  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, ip, overrides);
+const submit = (payload = body(), overrides = settings, headers: Record<string, string> = {}) => request('/api/publications', { method: 'POST',
+  headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(payload) }, ip, overrides);
 
 function modelHeader(images = false): Uint8Array {
   const bytes = new Uint8Array(128); const view = new DataView(bytes.buffer);
@@ -42,10 +42,15 @@ function successfulReads(files = ['sparse/0/cameras.bin', 'sparse/0/images.bin']
 beforeEach(resetState);
 
 describe('public Hub submissions', () => {
-  it('fails closed when configuration is absent and never opens a source', async () => {
-    expect((await submit(body(), {})).status).toBe(503);
+  it.each([
+    { reason: 'default bindings', overrides: {} },
+    { reason: 'rollout off', overrides: { ...settings, HUB_PUBLICATIONS_ENABLED: 'false' } },
+    { reason: 'no site key', overrides: { ...settings, HUB_TURNSTILE_SITE_KEY: '' } },
+    { reason: 'no secret', overrides: { ...settings, HUB_TURNSTILE_SECRET: '' } },
+  ])('fails closed without contacting providers: $reason', async ({ overrides }) => {
+    expect((await submit(body(), overrides)).status).toBe(503);
+    expect(await (await request('/api/publications/config', {}, ip, overrides)).json()).toEqual({ enabled: false });
     expect(fetch).not.toHaveBeenCalled();
-    expect(await (await request('/api/publications/config')).json()).toEqual({ enabled: false });
   });
   it.each([
     { listingAcknowledged: false }, { turnstileToken: '' }, { access: 'private' },
@@ -68,11 +73,12 @@ describe('public Hub submissions', () => {
     expect((await submit(body(), { ...settings, HUB_TURNSTILE_SECRET: '1x0000000000000000000000000000000AA' })).status).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
   });
-  it('rejects a foreign origin and caller-supplied verification evidence', async () => {
+  it('rejects a foreign origin, caller-supplied verification and operator-only gated listing flags', async () => {
     const foreign = await request('/api/publications', { method: 'POST', headers: { Origin: 'https://attacker.example', 'Content-Type': 'application/json' },
       body: JSON.stringify(body()) }, ip, settings);
     expect(foreign.status).toBe(403);
     expect((await submit(body({ verification: { method: 'manual_review', checkedAt: new Date().toISOString() } }))).status).toBe(400);
+    expect((await submit(body({ gatedPublicListing: true }))).status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
   });
   it('applies the creation quota before contacting challenge or dataset providers', async () => {
@@ -89,12 +95,20 @@ describe('public Hub submissions', () => {
     expect(limit).toHaveBeenCalledWith({ key: await clientIdentity(env.HUB_KEY, ip) });
     expect(list).not.toHaveBeenCalled();
   });
-  it('verifies model headers, pins the checked revision and exposes only safe public metadata', async () => {
+  it('verifies model headers anonymously, pins the checked revision and exposes only safe public metadata', async () => {
     successfulReads();
-    const response = await submit(); expect(response.status).toBe(201);
+    const response = await submit(body(), settings, { Authorization: 'Bearer viewer-only', Cookie: 'viewer=local' });
+    expect(response.status).toBe(201);
     const [challengeUrl, challengeOptions] = vi.mocked(fetch).mock.calls[0];
     const challengeRequest = new Request(challengeUrl, challengeOptions);
     expect(challengeRequest.redirect).toBe('manual');
+    for (const [resource, init] of vi.mocked(fetch).mock.calls.slice(1)) {
+      const read = new Request(resource, init);
+      expect(read.redirect).toBe('manual');
+      expect(read.headers.has('Authorization')).toBe(false);
+      expect(read.headers.has('Cookie')).toBe(false);
+      if (read.url.endsWith('.bin')) expect(read.headers.get('Range')).toBe('bytes=0-255');
+    }
     const result = await response.json<{ id: string; status: string; shareUrl: string; catalogUrl: string }>();
     expect(result.status).toBe('published');
     expect(result.catalogUrl).toBe(`${origin}/hub/datasets/#shared-datasets`);
@@ -210,6 +224,15 @@ describe('public Hub submissions', () => {
     reads.mockImplementationOnce(async () => new Response(null, { status: 302, headers: { Location: 'http://169.254.169.254/latest/meta-data/' } }));
     expect((await submit()).status).toBe(503);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('rechecks the destination after a permitted Hugging Face redirect', async () => {
+    const mirror = 'https://cdn-lfs.hf.co/metadata';
+    const reads = vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.redirect(mirror))
+      .mockResolvedValueOnce(Response.redirect('https://huggingface.co.example.org/metadata'));
+    await expect(verifyPublicationSource(viewerUrl, env, origin)).rejects.toMatchObject({ status: 503 });
+    expect(reads.mock.calls.map(([resource, init]) => new Request(resource, init).url))
+      .toEqual(['https://huggingface.co/api/datasets/owner/scene', mirror]);
   });
   it('does not enumerate private, unlisted, legacy unverified or pending records', async () => {
     await post(input({ access: 'private' })); await post(input({ managementSecret: 'B'.repeat(43) }));

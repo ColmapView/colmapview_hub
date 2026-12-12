@@ -52,9 +52,15 @@ it('pages verified publications without reading preview blobs or scanning privat
     ...['AaaTree', 'BbbTree', 'CccTree', 'DddTree', 'EeeTree'].map(name => ['listed', `${name}-LAAAAAAAAAAAAAAAA`])]) {
     await hubStorage.put(env.HUB_DB, `${namespace}/${id}.json`, JSON.stringify(publication(id)));
   }
+  // These sort before the first public row. Filtering after pagination would leave holes or expose a cursor.
+  for (const [name, change] of [['AaaAsh', { listed: false }], ['AaaBee', { access: 'private' }],
+    ['AaaCat', { verification: undefined }]] as const) {
+    const id = `${name}-LAAAAAAAAAAAAAAAA`;
+    await hubStorage.put(env.HUB_DB, recordKey(id), JSON.stringify({ ...publication(id), ...change }));
+  }
   const get = vi.spyOn(hubStorage, 'get');
   const first = await sharedDatasets(env);
-  expect(first.entries).toHaveLength(4);
+  expect(first.entries.map(entry => entry.id)).toEqual(['AaaTree', 'BbbTree', 'CccTree', 'DddTree'].map(name => `${name}-LAAAAAAAAAAAAAAAA`));
   expect(JSON.stringify(first)).not.toMatch(/thumbnailBase64|ownerHash|fingerprint|HappyTree|CalmStone/);
   expect(get).not.toHaveBeenCalled();
   const second = await sharedDatasets(env, first.cursor);
@@ -63,6 +69,19 @@ it('pages verified publications without reading preview blobs or scanning privat
   const privateCursor = (await hubStorage.list(env.HUB_DB, { namespace: 'links', limit: 1 })).cursor;
   const wrongScope = btoa(JSON.stringify({ version: 1, namespace: 'links', id: privateCursor ?? 'HappyTree' }));
   await expect(sharedDatasets(env, wrongScope)).rejects.toThrow('Invalid page cursor');
+});
+
+it('withholds the inline JPEG when a public opt-in is withdrawn between the page and preview reads', async () => {
+  const record = publication('HappyTree-LAAAAAAAAAAAAAAAA');
+  const key = recordKey(record.id);
+  await hubStorage.put(env.HUB_DB, key, JSON.stringify(record));
+  const list = hubStorage.list;
+  vi.spyOn(hubStorage, 'list').mockImplementationOnce(async (...args) => {
+    const page = await list(...args);
+    await hubStorage.put(env.HUB_DB, key, JSON.stringify({ ...record, listed: false }));
+    return page;
+  });
+  expect((await sharedDatasets(env, undefined, true)).entries).toEqual([]);
 });
 
 it('promotes only the reviewed pending record and keeps conflicting publications intact', async () => {

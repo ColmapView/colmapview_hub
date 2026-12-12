@@ -89,10 +89,14 @@ async function readOrder(read: (key: string, maxBytes?: number) => Promise<strin
 export async function preparedFeedPage(read: (key: string, maxBytes?: number) => Promise<string | null>,
   index: Pick<IndividualIndex, 'generation' | 'total' | 'discovery'>, filter: { allowed: Uint8Array; total: number } | undefined,
   selection: FeedSelection, offset: number, size: number): Promise<number[]> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(size) || size < 0) {
+    throw new RangeError('Prepared feed offset and size must be non-negative safe integers');
+  }
+  const total = filter?.total ?? index.total;
+  if (size === 0 || offset >= total) return [];
   const layout = index.discovery?.schemaVersion === 2 ? index.discovery : undefined;
   const first = layout && !filter ? Math.floor(offset / layout.shardSize) : 0;
   const count = layout?.shardCount ?? 1;
-  const total = filter?.total ?? index.total;
   const wanted = Math.min(size, total - offset);
   const result: number[] = [];
   const seen = new Uint8Array(index.total);

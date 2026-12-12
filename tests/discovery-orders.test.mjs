@@ -66,6 +66,48 @@ function checkPage(result, expected, page, mode = 'discover') {
   assert.deepEqual(result.entries, expected.slice((page - 1) * size, page * size).map(summary));
 }
 
+test('prepared pages reject invalid bounds before reading or returning an empty page', async () => {
+  const index = { generation: 'a'.repeat(64), total: 5, discovery: discoveryLayout(5, 0, render) };
+  const page = (offset, limit) => render.preparedFeedPage(assert.fail, index, undefined, { mode: 'discover', seed }, offset, limit);
+  for (const invalid of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]) {
+    await assert.rejects(page(invalid, size), RangeError);
+    await assert.rejects(page(0, invalid), RangeError);
+    await assert.rejects(page(invalid, 0), RangeError);
+    await assert.rejects(page(index.total, invalid), RangeError);
+  }
+});
+
+test('empty prepared pages skip order reads at and beyond each effective total', async () => {
+  for (const total of [5, span * 2]) {
+    const index = { generation: 'a'.repeat(64), total, discovery: discoveryLayout(total, 0, render) };
+    const allowed = new Uint8Array(total);
+    allowed[1] = allowed[total - 1] = 1;
+    for (const filter of [undefined, { allowed, total: 2 }, { allowed: new Uint8Array(total), total: 0 }]) {
+      const end = filter?.total ?? total;
+      const page = (offset, limit) => render.preparedFeedPage(assert.fail, index, filter, { mode: 'discover', seed }, offset, limit);
+      assert.deepEqual(await page(0, 0), []);
+      for (const offset of [end, end + 1, Number.MAX_SAFE_INTEGER]) assert.deepEqual(await page(offset, size), []);
+    }
+  }
+});
+
+test('maximum safe page sizes return only the remaining direct or sparse matches', async t => {
+  const f = fixture(t, span + 3);
+  await f.write(reverse(f.index.total));
+  const read = async key => {
+    f.reads.push(key);
+    return readFileSync(join(f.root, key), 'utf8');
+  };
+  const page = (offset, filter) => render.preparedFeedPage(read, f.index, filter, { mode: 'discover', seed }, offset, Number.MAX_SAFE_INTEGER);
+  assert.deepEqual(await page(span + 1), [1, 0]);
+  assert.deepEqual(f.orders(), ['orders/discover/12-1.json']);
+  f.reads.length = 0;
+  const allowed = new Uint8Array(f.index.total);
+  allowed[span] = allowed[3] = allowed[1] = 1;
+  assert.deepEqual(await page(1, { allowed, total: 3 }), [3, 1]);
+  assert.deepEqual(f.orders(), ['orders/discover/12-0.json', 'orders/discover/12-1.json']);
+});
+
 test('the measured 4,559-scene inventory stays compact, with one small order read even at the end', async t => {
   const f = fixture(t, 4559);
   const ordinals = reverse(f.index.total);

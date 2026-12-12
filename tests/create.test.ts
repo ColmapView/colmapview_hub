@@ -115,6 +115,13 @@ describe('creation contract', () => {
 });
 
 describe('names follow access', () => {
+  it.each(['public', 'private'] as const)('does not allocate a second %s name when the same owner key retries a different dataset', async access => {
+    await create(input({ access }));
+    const changed = await post(input({ access, viewerUrl: `${origin}/?url=https://data.example/another.zip` }));
+    expect(changed.status).toBe(409);
+    expect(await recordCount()).toBe(1);
+  });
+
   it('gives a private link one long name from the link: derivation, replays it, and refuses changed drafts', async () => {
     const link = await create(input({ access: 'private' }));
     expect(link.id).toBe(await deriveLongId(env.HUB_KEY, owner, words, false));
