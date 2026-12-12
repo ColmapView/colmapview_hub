@@ -34,26 +34,10 @@ Open `http://localhost:5201/hub/`. Development uses local D1/Durable Object stat
 
 CI runs `npm run check`, `npm run test:browser` and a redacted secret scan of the complete Git history. CI has read-only repository access and no production deployment credentials. Individual suites and audit commands are documented below.
 
-## Project map
-
-| Directory | Responsibility |
-| --- | --- |
-| `src/worker/` | Routes, validation, private card records and lookup protection |
-| `src/client/` | Browser controls, asynchronous catalog browsing and theme |
-| `src/shared/` | Runtime-neutral models, catalog logic and HTML helpers |
-| `scripts/build/` | Deployable client and catalog asset builds |
-| `scripts/deploy/` | Prepare and retain live assets and catalog generations, then verify the live deployment before cleanup |
-| `scripts/catalog/` | Offline catalog imports, projections and publication policy |
-| `scripts/audit/` | Operator source audits, inventory preparation and preview preparation |
-| `scripts/lib/` | Shared command helpers |
-| `tests/` | Worker, JavaScript and Python regression checks and shared fixtures |
-| `e2e/` | Browser integration checks |
-| `data/` | Committed catalog inputs, evidence and licensed previews |
-| `public/` | Hand-maintained static assets and ignored generated output |
-
 ## Documentation
 
-- [Development and architecture](docs/development.md): setup, dependency boundaries and validation.
+- [Development](docs/development.md): local setup, validation, viewer integration and shared styles.
+- [Scene discovery feed](docs/discovery-feed.md): ranking, shuffle, return navigation and publication history.
 - [Public dataset catalog](docs/catalog.md): scenes, browsing, evidence and compatibility contracts.
 - [Catalog inputs and refresh](data/README.md): qualification limits and operator commands.
 - [Share links and lookup protection](docs/sharing.md): records, IDs, management and privacy behavior.

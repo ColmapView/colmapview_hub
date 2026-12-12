@@ -1,5 +1,54 @@
 # Public dataset catalog
 
+## Browsing scenes
+
+`/hub/` shows one card per named scene on both hosts. Reconstruction folders,
+camera metadata and named public captures establish scene identities. Training,
+validation and test splits, reconstruction variants and companion assets stay
+with their scene. Standalone model filenames do not create cards.
+
+Open a scene by selecting its photo. Gallery tiles crop photos to fit; detail
+pages show the uncropped preview. Browsing loads previews from the Hub, not
+from the providers. Captions, source warnings, data, video capture and license
+labels are visible without hovering. The **Info** button shows statistics,
+source, access, license and attribution. Expand **Verification details** for
+the full path and technical evidence. Eligible entries offer the same viewer
+link here as on the card. Close the panel with Escape, its close button or
+a click outside to return focus to the card.
+
+Search shows progress and matching counts. Open **More filters** for access,
+available data, images and license category, and on narrow screens for
+collection selection. **More options** includes feed, type, provider, reported
+license and evidence. Access (`access=public|gated|terms|unknown`) describes
+the source's declared requirements, not a guarantee that every file loads.
+It is independent of provider. Invalid access values return 400. Saved
+`status=Access+required`, Delivery and Viewer link criteria still apply and
+count as active filters even though the controls have changed.
+
+Back and Forward restore filters. Edits during one search share a history
+entry. Saved filters survive temporarily unavailable choices. Unknown or
+retired collection IDs stay scoped to that collection rather than showing
+the whole catalog. If search fails, the gallery labels the retained cards as
+previous results. **Reset** clears all filters, including saved criteria from
+retired controls, without changing the selected viewer host. Empty results
+also offer a clear action. See [scene discovery](discovery-feed.md) for
+ranking, shuffle, loading more results and returning from the viewer.
+
+The bottom bar includes the source-hosting notice, shuffle, reset, catalog
+information, viewer and appearance controls. Catalog information shows counts,
+the current selection and public-sharing instructions. Press Escape or click
+outside to close it or the filters. The appearance control cycles through
+Dark, Light and System and shares the viewer's preference across tabs. Policy
+links and **Analytics settings** are in the footer. Both hosts require
+JavaScript to browse; viewer and policy links remain available without it.
+
+**Shared on Hub** shows verified public submissions four at a time, separately
+from curated search and filters. Private links, unlisted links and pending
+submissions are not shown. Community cards use the same controls but do not
+inherit the curated evidence tiers. See [Share on Hub](publication.md).
+
+## Access and source evidence
+
 Operator-reviewed, publicly listed HF gated sources can opt in through
 `gatedPublicListing`. They retain cached native-model compatibility evidence,
 show a **Login required** placeholder and **Gated** label, and open the viewer's
@@ -22,13 +71,6 @@ coordinates, and preserve Gaussian choices and short names. The active metadata
 shows the replacement photo scope and remaining export limits. The
 [StandardSowbelly audit](standard-sowbelly-calibration-2026-10-30.md) records the
 first repair; the Worker does not fetch source data to prepare repairs.
-
-The Hub is a photo gallery: each tile has a compact scene caption, with up to two
-lines on narrow screens. Data roles, video capture and licence tags remain visible
-without hover; Gaussian candidates stay distinct from verified Gaussians. The image
-opens the viewer directly. The always-visible corner info button opens metadata,
-camera/point statistics and the same eligible viewer launch action. Shared-on-Hub
-photos use the same layout.
 
 Video scenes use cached JPEG previews from their exact reviewed frame mappings.
 The preview may be the first frame or a later selected frame; it must match the
@@ -53,72 +95,53 @@ The catalog build checks Gaussian bindings against the pinned
 classification audit; a `.ply` filename alone is insufficient. Filters and data
 badges use “Gaussians”; the existing `splats` API/filter key stays compatible.
 
-The browse page has one sticky toolbar for search and collection selection.
-Licence, ordering and other filters live in More filters. On narrow
-screens collection selection also moves into More filters, retaining values and
-form submission. The menu starts closed and highlights active filters. A fixed
-bottom bar shows the source-hosting notice, shuffle/reset, catalog information,
-the viewer link and appearance. Loading counts and progress remain available to
-assistive technology; actionable errors temporarily replace the notice. On phones,
-the notice sits above the controls. Catalog information and
-extra filters close with Escape or an outside click; reading catalog information
-pauses automatic appends. Catalog information contains counts, the current
-selection and public-sharing instructions; operator audit and raw-data download links
-are omitted. Audit records remain available for maintenance. Return anchors
-account for both bars. Policy links and
-Analytics settings remain in the ordinary page footer.
+## Short links and viewer choice
 
-Every curated scene has a readable `/s/AdjectiveNoun` URL. Names are independently
-random and assigned once in `data/catalog-share-names.json`. The operator allocator
-conditionally reserves each `links/<name>.json` key against upload collisions;
-these small records contain only a public dataset ID and creation time. They have
-no upload ownership, management key, provider credentials or duplicate image data.
-Cards, full metadata and Copy link use the reserved name. The optional tenth
-field in built scene rows carries it to the API and asynchronous card renderer.
-Shared on Hub submissions retain their existing `/s/<id>` addresses and copy
-controls. Clipboard failures reveal a selectable link.
+Each curated scene has a permanent random `/s/AdjectiveNoun` address, shown
+on the card, in metadata and by **Copy link**. The [operator reserves names](operations.md#curated-dataset-names)
+in `data/catalog-share-names.json` against upload collisions. They cannot be
+created or managed through the public API. Community submissions keep their
+`/s/<id>` addresses. If copying fails, select the displayed link instead.
 
-Curated short URLs resolve bounded, current built catalog assets. Browser
-navigations (GET/HEAD with a document destination or navigate mode) receive the
-native viewer document with inert startup data and keep the short address.
-Entries without an allowed launch resolve
-to their metadata. Non-navigation requests receive social metadata without
-analytics, with `Vary: Sec-Fetch-Dest, Sec-Fetch-Mode`. Removed entries return 404.
-The short namespace uses the normal lookup cooldown; cross-site embeds and
-prefetches are rejected before reading assets or spending misses. Its IDs are
-case-sensitive for legacy codes. Readable names follow the upload namespace's
-case handling. Old `/s/d/<code>` URLs still resolve the complete 12-byte scene ID
-from built assets, without a redirect or a new record. No public API can create,
-overwrite or manage curated name reservations, and they accept no submitted URL.
-Existing `/hub/datasets/open/<id>` launch and API contracts stay compatible.
+Direct visits keep the short address while opening the viewer. Entries without
+an allowed launch open their metadata; removed entries return 404. Social
+preview requests receive metadata without analytics. Short links use the
+[normal lookup cooldown](sharing.md). Use the ordinary viewer URL for embeds:
+cross-site subresources and prefetches cannot look up short links. Old
+`/s/d/<code>` URLs are case-sensitive and still open the original scene
+without a redirect. `/hub/datasets/open/<id>` links also remain valid.
 
-The Worker fetches only the fixed operator-owned Pages app shell, with an 8-second
-timeout and a 128 KiB bound, and never forwards visitor credentials. It requires
-the viewer's launch capability marker, escapes the JSON data, and preserves
-the viewer's browser security and referrer policies. These personalized documents
-are uncacheable and contain no analytics. Source files and provider sign-in stay
-in the normal viewer/browser flow. Embeds continue to use the ordinary viewer URL
-because cross-site subresources cannot look up protected short links.
+GitHub's **Explore Hub** sets `viewerHost=github` for that visit, including
+searches, pagination, reset, metadata and public cards. Viewer links open
+`https://colmapview.github.io/latest/` or retain an explicitly pinned GitHub
+version, preserving dataset parameters and the saved-view fragment. This
+choice does not change copied links, source or preview URLs, or save a
+preference. Google Drive still requires the viewer's explicit custom-host
+handoff. Provider sign-in and downloads happen in the browser; the Hub does
+not forward visitor credentials to the viewer host.
+
+Older collection links redirect to `/hub/` with the original collection and
+filters. Their page numbers reset because they counted sources, not scenes.
+Retired `/hub/datasets/` gallery and metadata links stay on the selected
+host. Scene metadata uses `/hub/entry/data-…` on OpsiClear and
+`/hub/entry/?id=data-…` on GitHub. Source and scene path determine identity,
+not the scan date or revision. Source metadata and manifests remain
+downloadable. See the [public route contract](operations.md#public-route-contract).
+
+## Analytics and privacy
 
 The hosted browse and scene metadata pages use Google Analytics web stream
 `G-7K5H83SEMY`, used historically by viewer releases through v0.15.4.
 Measurement starts only after explicit opt-in to analytics cookies (consent revision 2).
-Before opt-in, no Google tag or measurement request is loaded. “Allow analytics”
-uses the standard primary button style; “No thanks” remains clearly visible beside
-it with the same text size and one-click action. The prompt appears on the first visit
-without a valid saved choice; both allowance and refusal keep it hidden on later visits.
-Analytics settings is an ordinary footer control that reopens the choice, with no
-floating button. Choosing or closing the prompt preserves the page's scroll position.
-Closing the panel or pressing Escape does not grant consent or change a saved choice.
-The browser stores the choice, time, `policyVersion: 2` and a two-bit privacy-signal
-snapshot in `colmapview-hub-analytics-v1` for 180 days. Earlier refusals are kept;
-earlier cookieless allowances require fresh consent. Missing, expired, malformed,
-unknown-revision or unavailable permission grants no access. Withdrawal disables
-measurement, deletes this integration's cookies and reloads to discard the tag.
-Expiry has an active deadline; storage changes and returning to a tab also recheck.
-The notice and browser initializer share `ANALYTICS_CONSENT_REVISION`. An older
-cached notice paired with a newer script cannot initialize analytics or authorize
-cookies; it clears this integration's cookies and waits for a current page.
+Before opt-in, no Google tag or measurement request is loaded. Choose
+**Allow analytics** or **No thanks** on the first visit. Reopen the choice
+from **Analytics settings** in the footer. Closing the panel or pressing
+Escape leaves consent unchanged. The browser remembers the choice for
+180 days in `colmapview-hub-analytics-v1`. Earlier refusals are kept; earlier
+cookieless allowances require fresh consent. Expired, invalid or unavailable
+permission, including a stale consent notice, cannot enable analytics.
+Withdrawal stops measurement, clears this integration's cookies and reloads
+the page.
 
 After consent, `analytics_storage` is granted. Advertising storage, advertising
 user-data use and personalization remain denied; Google signals and automatic
@@ -146,8 +169,8 @@ its automatic search/link events can collect query values or destination URLs
 independently of the configured page location. The Hub sends its page view
 explicitly; validate the real collection request when changing tag settings.
 
-`src/client/hub-usage.ts` measures trusted clicks and committed search/filter
-actions only after permission. Search edits (`catalog_search`) and submissions
+After permission, analytics measures clicks and committed search/filter
+actions. Search edits (`catalog_search`) and submissions
 (`catalog_search_submit`) have separate event names to avoid counting a committed
 search twice. It reports dataset opens, metadata/link opens,
 shuffle/reset/pagination, appearance changes and one 90% scroll event per page.
@@ -178,6 +201,8 @@ business recommendations were off; aggregate modeling contributions and technica
 support access were on and were left unchanged. Recheck these dated account
 settings separately from the browser integration when changing data practices.
 
+## Video and imported models
+
 [Video manifests](video-frame-mappings.md) add matched images on demand. Version 5
 selects zero-based presentation-frame indices or source timestamps; the viewer
 resolves these before playback, export or publication. The campus_nlp mapping
@@ -194,21 +219,25 @@ The OpenMVG SceauxCastle sample stores 6,586 landmarks and 22,564 observations i
 
 The NL3D synthetic composite sample has eight scene entries, with 400 posed views and 721,835 imported points, checked against viewer 0.19.3 commit `ba4d99866a7ec2817767a7c254157fb54449ad7c`. All eight pinned metadata URLs loaded, rendered and exported in the local production build. Independent PyCOLMAP/NumPy checks compared every calibration, camera pose and point. Each scene has one decoded original-photo sample; full RGB export and mesh/mask loading remain separate checks. These entries require viewer 0.19.3 or newer. Existing preview and license labels are retained; no new previews were generated.
 
-`/hub/` shows one card per named scene dataset on both production hosts. Reconstruction folders, camera metadata and named public captures establish scene identities. Camera train/validation/test metadata, reconstruction variants and companion assets stay inside their scene. Standalone PLY, STL, OBJ and other model filenames do not create cards. Filters cover collection, scene type, provider, access, license, evidence and image availability. Search progress and matching counts appear in the search control; active filter counts summarize saved constraints. Empty results offer a nearby clear action. The Delivery and Viewer link controls are retired because they duplicate Evidence and the published-scene eligibility rule. Saved URLs still retain those criteria through pagination and history; API filters and detailed evidence remain available. Prepared previews are served from the Hub; browsing makes no provider requests.
+## Catalog refresh and qualification
 
-The source snapshot lives in `data/catalog.json`; `data/individual-datasets.json` and its checksummed, compressed source listings preserve individual model identities. Python 3.11+ is required for the offline index build. `npm run catalog:import -- --viewer-root PATH` refreshes the collection metadata and reapplies the pinned individual listing. See [data/README.md](../data/README.md) for refresh commands and qualification limits. The normal dev, check and deploy commands build static metadata packs and compact search posting lists. The Worker reads bounded same-origin assets through `CATALOG_ASSETS`, rendering one requested page or model. The browser fetches only the current results page.
+`data/catalog.json` is the source snapshot. `data/individual-datasets.json`
+and its checksummed, compressed listings preserve individual model identities.
+With Python 3.11 or later, run `npm run catalog:import -- --viewer-root PATH`
+to refresh collection metadata and reapply the pinned listing. See the
+[input and refresh guide](../data/README.md) for qualification limits.
+For template or client asset releases, bump `HUB_UI_VERSION` in
+[src/shared/ui-version.ts](../src/shared/ui-version.ts) to refresh cached pages and assets.
 
 Cards and filters distinguish **Commercial use**, **Non-commercial (NC)** and **Not specified** using reported source license metadata. Individual entries inherit their source category and retain the exact license string. Missing, custom, conflicting or unclear terms remain Not specified. Conditions such as attribution, share-alike, acceptable-use restrictions and asset-specific licenses still apply. `npm run catalog:licenses` refreshes these categories without the original survey CSVs.
 
-Hub pages use the viewer's compact controls, neutral palettes and shared `colmap-viewer-theme` preference (Dark, Light or System). The catalog fills the available width with an edge-to-edge photo grid: three columns on regular desktops, four at 1600 px and wider, two at 1100 px and narrower, and one at 640 px and narrower. Captions sit over a subtle dark gradient at the bottom of each photograph. Source-review warnings stay visible. Gallery images fill their tiles and crop without stretching. Dataset detail pages retain uncropped previews and group the preview, summary and opening actions together.
-
-Appearance, header navigation, search, shuffle, reset and metadata close use consistent icon controls with tooltips and accessible names. The appearance button cycles Dark → Light → System, retains the shared saved preference and follows system/cross-tab changes. Icon controls keep 44 px touch targets, and the phone header fits on one row.
-
-The info button opens dataset metadata in a side panel with a close button, Escape/backdrop dismissal and keyboard focus return. The panel opens only on activation; its header stays visible while long content scrolls inside the viewport. A primary click opens a camera/model scene at its short viewer address. Native camera/pose/point layouts require exact pinned file sets with bounded header and CORS-response checks; full camera-and-photo exports form a stronger optional evidence tier. Missing photographs do not exclude a usable reconstruction. Gated, extraction-only, unsupported, known-failed and standalone geometry entries are excluded. Opening a scene resolves fixed catalog assets and the operator-owned app shell only; the Worker never downloads source data.
-
-Search replaces results asynchronously. The Collection filter selects source datasets within the same browser. Filter changes support browser Back and Forward; text changes in the same editing session share one history entry. Load more appends 24 entries while retaining the current filters and results. Aborted or late responses cannot replace a newer search; failed appends retain the previous entries and offer a retry. Failed searches label the retained entries as previous results. A changed catalog generation refreshes the first results page before mixing inventories. Reset clears every filter, including saved criteria from retired controls. Both gallery hosts require JavaScript for scene loading, filtering and pagination. Without it, an explicit explanation appears and viewer and policy links remain available. Unknown or retired collection IDs retain their query scope and show no matches instead of becoming selectable collections. Additional filters and concise catalog notes are folded away from the main browsing view; audit downloads stay on the separate audit page.
-
-The old collection browser, pagination aliases and collection detail HTML are removed. Their saved URLs redirect to `/hub/`, preserving filters and selecting the original published collection. Old collection page numbers reset because they counted sources instead of scenes. Removed or restricted sources remain unavailable. Source metadata and manifest downloads remain available. Scene metadata uses `/hub/entry/data-…` on OpsiClear and `/hub/entry/?id=data-…` on GitHub, with identity derived from the source and scene path independently of scan dates or revisions. Retired `/hub/datasets/` gallery and metadata pages redirect within the selected host. The build removes previous generated collection HTML and the obsolete collection client asset, so they cannot shadow redirects. On OpsiClear, browser, scene, API and redirect routes must reach the Worker; `run_worker_first` excludes only the fixed static catalog prefixes. GitHub serves the verified static frontend export. These routes and generated asset names must stay aligned.
+Native reconstructions need exact pinned files with model header and CORS
+checks. A complete camera-and-photo export is stronger evidence. Extraction-only,
+unsupported, known-failed and standalone geometry entries are excluded.
+Gated listings require the [separate review above](#access-and-source-evidence).
+The research inventory retains extraction requirements and import or delivery
+failures. See [the qualification audit](../data/README.md#full-inventory-audit)
+and the public `/hub/datasets/audit` page.
 
 The public Hub includes only collections with published camera/model scenes. Its **144 source collection records** remain separate from scene cards. `data/native-layouts.json.gz` records reviewed pinned native COLMAP layouts with checked camera/pose samples, model header reads and model CORS responses. Text-model totals are established separately by reading the complete exact files with the viewer's native parsers; a prefix or sibling model never supplies their totals. `data/verified-scenes.json` records three separately verified complete camera-and-photo exports. Revisions and required model paths must still match the canonical inventory. `data/scene-exclusions.json` retains known failures. Neither absent RGB nor optional masks prevent model-only loading. Collection pages cannot inherit an unrelated sample viewer link. Complete inventories remain in `data/` for research.
 
@@ -216,7 +245,7 @@ The October 21 count review published **4,070 scene entries from 144 source reco
 
 The subsequent [AstroVision audit](astrovision-audit-2026-10-21.md) discovers 351 omitted reconstructions at the unchanged source pin and publishes 348 of them, reaching **4,418 scene entries across 144 sources**. All 423 AstroVision models have exact immutable manifests. Three confirmed native-decoder failures are withheld, leaving 420 source cards with successful full model imports; native-header, media-routing and full-loading checks retain separate scopes. The preceding 4,070 entries and immutable manifests are preserved.
 
-Every build compares all card summaries with source ranges, type/evidence/delivery/photo/content totals and every facet posting. Selected Gaussian frames count as Gaussian scenes in both cards and filters. Camera and point counters describe the selected model, never the sum of initialization and refinement copies.
+Selected Gaussian frames count as Gaussian scenes in both cards and filters. Camera and point counters describe the selected model, never the sum of initialization and refinement copies.
 
 Available-data totals overlap: a COLMAP scene may also include photographs, masks, meshes or Gaussian assets. Scene types follow the selected launch. The manifest audit reports explicitly selected Gaussian frames separately from optional clouds decoded alongside COLMAP models.
 
@@ -226,13 +255,19 @@ The viewer 0.17.1 ETH3D follow-up checks all 2,003 registered photo paths across
 
 Scene cards also list available images, cameras, point clouds, splats, masks and other 3D models. Pinned `scene-contents.json.gz` adds scoped inventories and companion-header evidence. Listed masks do not imply checked alignment; an unknown PLY is never guessed to be Gaussian splats. Small 320 × 320 JPEG previews use checked scene photos across every license category. Previews are same-origin static assets with recorded source/image terms, known credits and a square-crop notice. Generating a preview does not change the dataset's license category. Browsing makes no requests to image providers. A photo preview does not imply that the scene link automatically attaches photos from a separate archive or a folder requiring setup.
 
-Companion photo evidence supports indexed ZIPs and sampled uncompressed TARs. TAR evidence binds one regular member's name, header/data offsets, size and full source SHA-256 to the pinned scene. Browser range reads check the header and photograph prefix; pixel decoding and preview generation check the complete sampled photograph separately. Partial TAR inventories say “at least” and never become complete-photo export evidence. Camera dimension mismatches and required extraction/name changes remain visible. The preview reader validates TAR checksums, bounded GNU/PAX metadata, exact member identity and photo hash without extracting filesystem paths.
+Companion photo evidence covers indexed ZIPs and sampled uncompressed TARs.
+An archive header or photo prefix check is distinct from decoding the entire
+sampled photograph. Partial TAR inventories say “at least” and do not establish
+complete photo export. Camera dimension mismatches and required extraction
+or renaming remain visible. Pose-name samples distinguish inspected names
+from the full registered count.
 
-PLY header preparation accepts normal spacing and CRLF, validates typed vertex properties and distinguishes empty output from unknown geometry. Packed chunk/vertex Gaussian PLY is labeled as splats requiring conversion to standard Gaussian PLY for the current viewer; its presence does not attach it to a camera-only launch. Bounded pose-name samples record both the inspected prefix size and the full registered count, so partial name checks are not presented as complete coverage.
+Packed chunk/vertex Gaussian PLY requires conversion to standard Gaussian PLY
+for the current viewer. Its presence does not attach it to a camera-only launch.
 
 Scene cards show two primary counters: **Cameras** (registered camera poses) and **Points** (3D points in the selected scene). The Info panel retains shared camera-model totals, photo-check status, source licenses and loading evidence; scene details show all three totals. Camera poses count registered posed views even when original photographs are absent; camera models count shared intrinsic definitions. A checked explicit manifest supplies its selected point count; the original native count remains separate in the evidence. Complete-scene counts otherwise take precedence over bounded-header counts. Confirmed empty point sets show `0`; unestablished totals show `Unknown`. Collection-wide samples never supply another scene's totals. Available-data labels and required photo attribution remain visible on the card.
 
-Run `npm run catalog:counts -- --viewer-root PATH_TO_CLEAN_VIEWER --apply` to fill missing native text counts. The offline command streams complete public pinned files into a local cache, counts unique records through the committed viewer parsers, and saves per-file hashes, byte lengths and the viewer commit. It handles missing count comments, duplicate IDs, blank image-observation lines, PhoMo schemas and mixed binary/text models. Large point tracks are discarded between bounded parser batches. It preserves existing totals, photo policies and qualification levels; a count audit is not full reconstruction, photo or export validation. Without `--apply`, it only writes local receipts. Failures remain unknown and produce a nonzero exit status. See [the data notes](../data/README.md#scene-statistics-audit) for options and limits.
+Run `npm run catalog:counts -- --viewer-root PATH_TO_CLEAN_VIEWER --apply` to fill missing native text counts from complete pinned files. Without `--apply`, it only writes local receipts. Failures remain unknown and produce a nonzero exit status. Existing totals, photo policies and qualification levels are unchanged; a count audit is not full reconstruction, photo or export validation. See [the data notes](../data/README.md#scene-statistics-audit) for options and limits.
 
 Current photo and component totals are generated from the published scene projection, rather than copied into documentation. Download every scene's availability, launch-manifest URL, inspected-name scope and remaining routing issue at `/hub/datasets/individual/photo-audit.csv`; totals are at `/hub/datasets/individual/photo-audit.json` and `index.json`. Historical full-export receipts remain in `data/verified-scenes.json` and `data/scene-manifests.json`; their exact selections and dates remain distinct from current browser loading tests.
 
@@ -257,7 +292,7 @@ The receipt includes both whole-plan coverage and `selected` coverage for the re
 
 Use `--disk-profile --jobs 1` for a large-data check in a temporary regular Chromium profile. Private contexts can exhaust their Blob memory quota even when a regular browser can spill the same public data to disk. The command creates its own empty profile below the audit scratch directory, records the context type, closes it and removes only that verified temporary path. It never opens a user's Chrome profile. Default sweeps retain isolated private contexts and bounded transfers. Failed attempts also retain their last progress stage and bounded, URL-query-redacted import diagnostics.
 
-CI also runs `npm run test:manifest-runner` with `COLMAPVIEW_AUDIT_VIEWER_ROOT` set to that checkout. These integration checks start a quiet CI server with an empty shard, verify that it releases its port, keep a resumed budget exclusion incomplete, and reject an occupied developer port before making requests. They require Chromium but download no source datasets.
+To check the audit runner with Chromium but without downloading datasets, set `COLMAPVIEW_AUDIT_VIEWER_ROOT` to the committed viewer checkout and run `npm run test:manifest-runner`.
 
 The manual workflow accepts optional source and manifest-filename inputs, so a reported link can be reproduced independently of the full sweep.
 
@@ -275,7 +310,7 @@ The 188 other audited native photo cases have sampled image dimensions that diff
 
 ### Explicit scene manifests
 
-`scripts/catalog/scene_manifests.py` generates existing v1 manifests and saved JSON settings below `/hub/datasets/individual/manifests/`. It reads only curated receipts; neither the build helper nor the Worker downloads source data. The immutable manifest selection includes the exact pinned cameras, poses, selected native/XYZ points, registered photo mappings and mask mappings. Both manifests and settings have static CORS responses. Previously shared hashed assets are retained, and missing or corrupt current assets invalidate the build cache.
+The v1 manifests and saved settings under `/hub/datasets/individual/manifests/` pin cameras, poses, native or XYZ points, registered photos and masks. Previously shared hashed assets remain available.
 
 `data/scene-manifests.json` qualifies 14 `Wuuu3511/bmvs_sparse_dtu2` variants, two `zhaoshiwen/blur-slam-bpn-data` variants and the `alandpn/expo_mcm-ufrn` root scene. Together they load 577 posed photo instances and 13,552,753 points. The BMVS scenes additionally bind 42 mask instances. Every original photo matches its camera resolution and survives COLMAP package export byte-for-byte. Independent PyCOLMAP reads check calibration, poses, point colors and observation references. XYZ PLY positions survive exactly; Expo's native positions and errors retain their source values or exact float32 rounding. Masks have checked bytes and dimensions but unknown semantic roles; they display in the viewer and are not qualified as COLMAP feature masks.
 
@@ -287,12 +322,6 @@ The selection digest binds file receipts, media mappings, counts and the saved o
 
 The October 18 whole-catalog audit checks every published scene's exact pinned model paths, statistics, launch selection and browser access. It also completely parses all 5,236 native calibration files and checks all 105 repository access APIs. Complete rendering, every photograph and COLMAP + images exports are established for 20 scenes; bounded model/header and sampled-media checks for the remaining entries do not imply complete exports. Eleven `Y1ue/DTU` mask inventories now exclude 485 macOS metadata sidecars, use real PNG samples and retain their unverified alignment status. The corresponding release changes only Expo and those 11 mask records; the other 5,225 scene records and the original 16 manifest selections remain unchanged. See [the audit scope and findings](../data/README.md#whole-catalog-audit).
 
-Response caches include the catalog generation and UI version. Public catalog responses require browser revalidation and disable outer CDN caching; the Worker keeps a separate five-minute internal cache. Bump `HUB_UI_VERSION` in [src/shared/ui-version.ts](../src/shared/ui-version.ts) when changing templates or client assets; asset URLs and cache keys use the same constant.
-
-The research inventory retains archive extraction requirements and import/delivery failures, but those cases are not published as datasets. Sample imports, model-only manifest checks and extracted-file checks retain separate scopes. See [the qualification audit](../data/README.md#full-inventory-audit) and the public `/hub/datasets/audit` page.
-
-These are operator-curated public source entries. A separate **Shared on Hub** section loads explicit public submissions asynchronously, four at a time, using the same card and metadata styles. Its feed includes only server-verified records in `listed/`; it never enumerates private links, unlisted links or pending submissions. Curated search and filters retain their existing scope. Community verification is described in [Share on Hub](publication.md); it does not inherit the curated catalog's stronger evidence tiers.
-
 ### Missing component audit — October 19, 2026
 
 The [component audit](scene-component-audit-2026-10-19.md) covers every initially missing role across all 5,579 prior scene cards. Two passes recovered 419 omitted labels across 335 scenes, including 79 photo labels/previews, and removed one empty geometry badge. All 59 published Fastmap scenes have sampled TAR photo evidence; 21 require calibration or undistortion review. A packed Gaussian PLY is identified as splats requiring conversion. Three sources returned HTTP 401 for required files, leaving 5,576 scenes in 144 collections, with 2,266 previews at that audit snapshot. The later NL3D verification adds seven scenes. The dated CSV and compressed full evidence are downloadable under additional coverage information. Checked scoped non-listing, uninspected containers, unclassified headers and unresolved associations remain distinct. Available-data labels describe scene inventory; a narrower launch manifest no longer erases independently verified companions. Archived components carry an archive label and an exact sampled member in the information panel.
@@ -303,4 +332,4 @@ The revision-bound decision log retains 5,551 confirmed outcomes, including all 
 
 Version 2 companion manifests require viewer 0.19.2 or newer. That cohort added 478 MegaUnScene ZIP routes, 38 calibrated Fastmap TAR routes and one complete 896-name Dynamic Maps photo route, reaching 2,018 manifest launches at that snapshot. Twenty-one Fastmap TAR samples retain their calibration mismatch. The archive routes preserve model selection, statistics, masks, previews and export tiers. Their named-photo and calibration receipts are reused; full archive/photo coverage remains separate.
 
-Dynamic Maps now records 896 poses instead of 448 and has a complete-frame preview. ALC901 uses the checked images_8 resize, with all 319 resulting calibrations and poses independently read through PyCOLMAP. Existing full original-photo exports remain unchanged. See `data/README.md` for the decision and replay contract.
+Dynamic Maps now records 896 poses instead of 448 and has a complete-frame preview. ALC901 uses the checked images_8 resize, with all 319 resulting calibrations and poses independently read through PyCOLMAP. Existing full original-photo exports remain unchanged. See [data/README.md](../data/README.md) for the decision and replay contract.
