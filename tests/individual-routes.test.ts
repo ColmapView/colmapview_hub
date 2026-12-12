@@ -4,6 +4,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { base, mockPublicCatalog, mockViewerDocument, request, resetState } from './helpers';
 import { HUB_UI_VERSION } from '../src/shared/ui-version';
 import { datasetSharePath } from '../src/shared/dataset-share';
+import { FEED_MODES, FEED_SHARD_SIZE, PREPARED_FEED_BUCKETS } from '../src/shared/discovery';
+import { INDIVIDUAL_PAGE_SIZE } from '../src/shared/individual-catalog';
+import { synchronizeCatalog } from '../src/worker/catalog-store';
 
 beforeEach(resetState);
 
@@ -116,6 +119,57 @@ it('keeps seeded feed caches separate and retains deterministic pages without pr
     expect(records).not.toHaveBeenCalled();
   } finally {
     for (const query of queries) await caches.default.delete(new Request(`${base}/datasets/api/entries?${query}&_catalog=feed-cache&_ui=${HUB_UI_VERSION}`));
+  }
+});
+
+it('revalidates a cached compact page against a new partitioned generation and its D1 row', async () => {
+  const previous = 'c'.repeat(64), current = 'd'.repeat(64);
+  const total = FEED_SHARD_SIZE + 1;
+  const query = `sort=random&seed=2a123456&page=${FEED_SHARD_SIZE / INDIVIDUAL_PAGE_SIZE + 1}`;
+  const path = `/datasets/api/entries?${query}`;
+  const source = { id: 'hf-order-fixture-0123456789ab', sourceId: 'hf:owner/order', label: 'Order', title: 'Order',
+    provider: 'huggingface', license: 'cc0', access: 'public', start: 0, count: total, listingComplete: true };
+  const header = { mode: 'random', bucket: '2a' };
+  const shard = JSON.stringify({ schemaVersion: 2, generation: current, ...header, start: FEED_SHARD_SIZE, total, ordinals: [0] });
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(shard));
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const hashes = Array.from({ length: PREPARED_FEED_BUCKETS }, () => [hash, hash]);
+  const sha256 = Object.fromEntries(FEED_MODES.map(mode => [mode, hashes]));
+  let generation = previous;
+  const orders: string[] = [];
+  vi.spyOn(env.CATALOG_ASSETS, 'fetch').mockImplementation(async input => {
+    const key = new URL(input instanceof Request ? input.url : String(input)).pathname.split('/individual/')[1];
+    if (key === 'index.json') return Response.json({ schemaVersion: 1, generation, total, packSize: 24,
+      sources: [source], facets: {}, summaries: { schemaVersion: 1, packSize: 8, format: 'jsonl' },
+      discovery: generation === previous ? { schemaVersion: 1, file: 'feed.json', prepared: true }
+        : { schemaVersion: 2, file: 'feed.json', prepared: true, shardSize: FEED_SHARD_SIZE, shardCount: 2, sha256 } });
+    orders.push(key);
+    if (key === 'orders/random/2a.json') return Response.json({ schemaVersion: 1, generation: previous, ...header,
+      ordinals: Array.from({ length: total }, (_, i) => total - 1 - i) });
+    if (key === 'orders/random/2a-1.json') return new Response(shard);
+    return new Response(null, { status: 404 });
+  });
+  const scene = (version: string) => ({ id: `data-${version.slice(0, 24)}`, title: `Scene ${version[0]}`, provider: 'huggingface',
+    license: 'cc0', access: 'public', statusLabel: 'Checked', formats: ['COLMAP'], description: 'Scene', testOrFixture: false });
+  try {
+    // Only the final page's ordinal exists in this local database.
+    for (const version of [previous, current]) {
+      const entry = scene(version);
+      await synchronizeCatalog(env.HUB_DB, version, [{ id: entry.id, json: JSON.stringify(entry) }]);
+    }
+    const first = await request(path);
+    expect(await first.json()).toMatchObject({ generation: previous, entries: [scene(previous)] });
+    generation = current;
+    const next = await request(path, { headers: { 'If-None-Match': first.headers.get('ETag')! } });
+    expect(next.status).toBe(200);
+    expect(await next.json()).toMatchObject({ generation: current, total, entries: [scene(current)], feed: { mode: 'random', seed: '2a123456' } });
+    expect((await request(path, { headers: { 'If-None-Match': next.headers.get('ETag')! } })).status).toBe(304);
+    expect(orders).toEqual(['orders/random/2a.json', 'orders/random/2a-1.json']);
+  } finally {
+    for (const version of [previous, current]) {
+      await caches.default.delete(new Request(`${base}${path}&_catalog=${version}&_ui=${HUB_UI_VERSION}`));
+      await env.HUB_DB.prepare('DELETE FROM catalog_summaries WHERE generation = ?').bind(version).run();
+    }
   }
 });
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Exercise real short links against compiled viewer releases in Chromium. Large catalogs can read discovery orders in smaller parts while preserving filtered results and pagination.
+
+- Deployment and recovery share one cross-machine D1 lock. Releases verify the live site and catalog generation and run smoke checks before cleanup. Seven-day rollback generations are preserved, including for UI-only deployments; first-install bootstrap remains separate.
+- Backup receipts and freshness checks now identify the exact production D1 database. Recovery promotion requires a new verified backup; stale checkouts cannot deploy or create backups. See the [upgrade and promotion steps](docs/operations.md#recovery-promotion).
+
 ## 0.20.16 — 2026-11-24
 
 - Dismiss the dataset information panel with the hand-written backdrop check again instead of `closedby="any"`: on touch screens the native dismissal closed the panel before the tap's click, which then opened the card underneath.

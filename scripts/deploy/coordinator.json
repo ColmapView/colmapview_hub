@@ -1,0 +1,13 @@
+{
+  "name": "colmapview-hub-coordinator",
+  "account_id": "c9cc8c86e445c959591ac1dd26ee0b17",
+  "compatibility_date": "2026-10-25",
+  "d1_databases": [
+    {
+      "binding": "HUB_COORDINATOR",
+      "database_name": "colmapview-hub",
+      "database_id": "2cf3f730-e26e-405e-9842-502ac73af761",
+      "migrations_dir": "../../migrations"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Synthetic stereo pair, shared intrinsics. The public test JPEG is 600 x 315.
+# CAMERA_ID MODEL WIDTH HEIGHT FX FY CX CY
+1 PINHOLE 600 315 400 400 300 157.5

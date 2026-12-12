@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 /** Read only the generated public projection, never user records or source datasets. */
-export async function preparedCatalog() {
-  const root = 'public/hub/datasets/individual';
+export async function preparedCatalog(root = 'public/hub/datasets/individual') {
   const index = JSON.parse(await readFile(`${root}/index.json`, 'utf8'));
   assert.match(index.generation, /^[a-f0-9]{64}$/);
   assert.ok(Number.isSafeInteger(index.total) && index.total > 0);

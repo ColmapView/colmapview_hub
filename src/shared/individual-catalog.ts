@@ -12,7 +12,7 @@ import { isVideoFrameMappingEvidence, type VideoFrameMappingEvidence } from './v
 import { isPhotoRoutingEvidence, photoRoutingUrlMatches } from './photo-routing';
 import type { PhotoRoutingEvidence } from './photo-routing';
 import { isArchiveRoutingEvidence, type ArchiveRoutingEvidence } from './archive-routing';
-import type { FeedSelection } from './discovery';
+import type { FeedSelection, PartitionedDiscovery } from './discovery';
 import { CATALOG_SHARE_NAME } from './dataset-share';
 import { VIDEO_CAPTURE_LABELS } from './video-capture';
 import { isGaussianRoutingEvidence, type GaussianRoutingEvidence } from './gaussian-routing';
@@ -35,7 +35,7 @@ export interface IndividualIndex {
   contents?: Record<string, number>;
   thumbnails?: number;
   photoRouting?: Record<string, number>;
-  discovery?: { schemaVersion: 1; file: 'feed.json'; prepared?: true };
+  discovery?: { schemaVersion: 1; file: 'feed.json'; prepared?: true } | PartitionedDiscovery;
   summaries?: { schemaVersion: 1; packSize: number; format?: 'jsonl' };
   incompleteCollections: number; scope: string;
   groupedVariants?: number;

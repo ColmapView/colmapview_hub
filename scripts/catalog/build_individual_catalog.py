@@ -34,6 +34,7 @@ from .scene_discovery import HISTORY, load_history, discovery_row
 # A normal results page must not parse thousands of unrelated scene records.
 # Keeping packs at page size also bounds filtered searches spanning many packs.
 PACK_SIZE = 24
+MAX_ASSET_BYTES = json.loads((Path(__file__).parents[2] / 'src/shared/individual-assets.json').read_bytes())['maxBytes']
 FORMATS = {'colmap': 'COLMAP', 'cameras': 'COLMAP cameras and poses', 'ply': 'PLY (header unchecked)',
            'spz': 'SPZ (header unchecked)', 'sog': 'SOG (header unchecked)', 'splat': 'SPLAT (header unchecked)',
            'ksplat': 'KSPLAT (header unchecked)', 'splat-scene': 'Gaussian components (headers unchecked)', 'camera-metadata': 'Camera metadata',
@@ -251,6 +252,11 @@ def item_evidence(entry, row, revision, result):
     return proof, format_name
 
 
+def _check_asset_size(name, size):
+    if size > MAX_ASSET_BYTES:
+        raise ValueError(f'Catalog asset {name} is {size} bytes; Worker limit is {MAX_ASSET_BYTES} bytes')
+
+
 def build(root=Path('.')):
     history_path = root / HISTORY
     history_bytes = history_path.read_bytes() if history_path.exists() else b''
@@ -401,16 +407,24 @@ def build(root=Path('.')):
                                 + Path(__file__).with_name('individual-listings.mjs').read_bytes()
                                 + Path(__file__).with_name('catalog-publication.mjs').read_bytes()
                                 + (Path(__file__).parent.parent / 'build/catalog.mjs').read_bytes()
+                                + (Path(__file__).parent.parent / 'build/discovery-orders.mjs').read_bytes()
+                                + (Path(__file__).parents[2] / 'src/shared/individual-assets.json').read_bytes()
                                 + (Path(__file__).parents[2] / 'src/shared/discovery.ts').read_bytes()
                                 + (Path(__file__).parents[2] / 'src/shared/individual-catalog.ts').read_bytes()
                                 + history_bytes + Path(__file__).with_name('scene_discovery.py').read_bytes()).hexdigest()
     output = root / 'public/hub/datasets/individual'
     if (output / 'manifests').is_symlink():
         raise ValueError('Manifest output must be a regular generated directory')
-    current = output / 'index.json'
+
+    def current(name):
+        path = output / name
+        if not path.is_file():
+            return False
+        _check_asset_size(name, path.stat().st_size)
+        return read(path).get('generation') == generation
+
     preview_files = {review['thumbnail']['file'] for review in content_reviews.values() if review.get('thumbnail')}
-    if (current.exists() and read(current).get('generation') == generation
-            and (output / 'feed.json').is_file() and read(output / 'feed.json').get('generation') == generation
+    if (current('index.json') and current('feed.json')
             and all((output / 'thumbnails' / name).is_file()
                     and hashlib.sha256((output / 'thumbnails' / name).read_bytes()).hexdigest() + '.jpg' == name for name in preview_files)
             and all((output / 'manifests' / name).is_file() and not (output / 'manifests' / name).is_symlink()
@@ -438,8 +452,7 @@ def build(root=Path('.')):
 
     def write(name, value):
         raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
-        if len(raw) > 5 * 1024 * 1024:
-            raise ValueError(f'Index asset exceeds the bounded reader: {name}')
+        _check_asset_size(name, len(raw))
         (output / name).write_bytes(raw)
 
     by_dataset = {row['datasetId']: row for row in registry['sources']}

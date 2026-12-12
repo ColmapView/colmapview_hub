@@ -38,12 +38,11 @@ endpoint streams its built asset with its validator instead of parsing and
 serializing it again. See the [CPU review](cpu-budget-2026-11-05.md).
 
 Short-address navigations use the custom production app shell configured by
-`HUB_VIEWER_ORIGIN`; their assets load from the Hub host's viewer root. Browser
-tests instead start an explicit local HTML fixture, with no external app fetch.
+`HUB_VIEWER_ORIGIN`; their assets load from the Hub host's viewer root. The
+ordinary browser suite uses a local HTML fixture to check the document contract.
 Set `HUB_VIEWER_ORIGIN` when launching the dev script to override the shell with
-an HTTP loopback origin. A full local viewer still needs its root/assets served on
-the same origin as the Hub share path; the fixture checks the document contract,
-while the viewer repository's browser tests exercise actual dataset loading.
+an HTTP loopback origin. For an actual production viewer and its root assets at
+the Hub share address, use the [viewer integration check](#viewer-integration).
 
 GitHub's **Explore Hub** link adds `viewerHost=github` to the catalog URL. The
 Hub carries that fixed choice through forms, asynchronous results, pagination,
@@ -89,12 +88,53 @@ npm run test:browser
 
 D1 schema changes live in `migrations/`. Runtime access is centralized in `src/worker/storage.ts`; operator tools use the same SQL repository through an authenticated Wrangler binding proxy. Metadata and preview deletion is one row operation. Public feeds query the verified listing index without loading preview blobs. Tests apply the real migrations to local D1, including atomic reservations and review promotion.
 
-Catalog preparation compares the built public summaries with the matching D1 generation in indexed pages of at most 250 rows. It inserts only missing rows and updates only changed rows, in batches of at most 50 statements. A UI-only deployment therefore makes zero summary writes when the catalog is unchanged, while interrupted imports and damaged rows are repaired on retry. Preparation still reads and verifies the stored catalog; matching generation names or counts alone are not treated as proof of completeness. Cleanup uses indexed generation ranges, retains the target and currently live generations, and never touches share records or settings. The deployment log reports inserted/repaired and unchanged summary counts.
+Deployment uses `npm run deploy` (`node scripts/deploy/deploy.mjs`): it acquires an exclusive cross-machine D1 lock, completes preparation before upload, then verifies the live site and catalog generation and runs smoke checks before indexed cleanup. It preserves rollback generations for seven days, including on UI-only deployments; bootstrap remains the first-install path. See [production setup](operations.md) for the operator procedure.
 
+Catalog preparation compares the built public summaries with the matching D1 generation in indexed pages of at most 250 rows. It inserts only missing rows and updates only changed rows, in batches of at most 50 statements. A UI-only deployment therefore makes zero summary writes when the catalog is unchanged, while interrupted imports and damaged rows are repaired on retry. Preparation reads and verifies the stored catalog; matching generation names or counts alone are not proof of completeness. Cleanup uses indexed generation ranges and never touches share records or settings. The deployment log reports inserted/repaired and unchanged summary counts.
 
 The browser suite starts its own isolated local server and storage. Viewer frames are intercepted so the suite checks the integration contract without rendering complete remote datasets. Tests use public fixtures; keep raw audit receipts and runtime state under `.tmp/`.
 
 `typecheck` covers the Worker and runtime tests, the browser client, and the Playwright tests and configuration in separate TypeScript projects. The browser-test project extends the client configuration with Node types for the test runner.
+
+## Viewer integration
+
+Run `npm run test:viewer` from the Hub root when both builds already exist. It
+does not rebuild either project or run as part of `npm run check`, `npm run build`
+or `npm run test:browser`. For a clean setup, use the public viewer checkout
+alongside the Hub, without provider accounts or local datasets:
+
+```sh
+git clone --depth 1 https://github.com/ColmapView/colmapview.github.io.git ../colmap-webview
+npm ci --prefix ../colmap-webview
+npm run build --prefix ../colmap-webview
+npm ci
+npm run build:assets
+npx playwright install chromium
+npm run test:viewer
+```
+
+Use a root-base (`/`) viewer build. Set `HUB_VIEWER_DIST` to another built
+directory instead of `../colmap-webview/dist`. The test starts the local Wrangler
+launcher with isolated D1 and Durable Object state on `HUB_INTEGRATION_PORT`
+(default 5211). A loopback server on `HUB_VIEWER_PORT` (default 5212) supplies
+`HUB_VIEWER_ORIGIN` and routes Chromium's requests at the same browser origin:
+the Worker handles Hub and share paths, and the build supplies the app assets.
+Both ports must be free. The proxy does not forward requests to other hosts.
+
+The check creates a public share in local D1 using `POST /hub/api/links`, opens
+the returned `/s/…` URL without a redirect, and checks both images and the
+reconstruction's track statistics. A magenta point must render at the center
+of the WebGL view on launch and reload. A visitor's camera fragment must
+instead center the cyan point on reload, without replacing the short address.
+The tiny synthetic model is under `scripts/integration/fixture/`. Screenshots
+are under `.tmp/viewer-integration/`; no provider, live Worker or deployment is
+involved.
+
+The read-only **Hub and viewer integration** workflow runs against viewer `main`
+and the minimum supported `v0.25.0` on pull requests, pushes to `main` and daily.
+To check a release candidate, run `viewer-integration.yml` in Actions and enter
+the public viewer commit SHA, tag or branch as `viewer_ref`. That run compares
+the candidate with the same minimum release.
 
 ## Dependency boundaries
 

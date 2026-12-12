@@ -1,4 +1,4 @@
-import type { IndividualIndex, IndividualSource } from './individual-catalog';
+import { INDIVIDUAL_PAGE_SIZE, type IndividualIndex, type IndividualSource } from './individual-catalog';
 
 export const FEED_MODES = ['discover', 'random', 'new'] as const;
 export type FeedMode = typeof FEED_MODES[number];
@@ -16,29 +16,98 @@ export function defaultFeedSeed(previous = ''): string {
 }
 export const feedMode = (value: string | null): FeedMode => FEED_MODES.find(mode => mode === value) || 'discover';
 
-export interface PreparedFeedOrder {
-  schemaVersion: 1; generation: string; mode: FeedMode; bucket: string; ordinals: number[];
+// A page never straddles files. Even at the last permitted ordinal the JSON
+// (9,216 five-digit numbers, commas and header) fits comfortably within 64 KiB.
+export const FEED_SHARD_SIZE = INDIVIDUAL_PAGE_SIZE * 384;
+export const MAX_FEED_SHARDS = 8;
+export const MAX_FEED_SHARD_BYTES = 64 * 1024;
+
+export interface PartitionedDiscovery {
+  schemaVersion: 2; file: 'feed.json'; prepared: true;
+  shardSize: number; shardCount: number;
+  /** Digests of the validated permutation's exact files, indexed by mode, seed byte and range. */
+  sha256: Record<FeedMode, string[][]>;
 }
 
-/** Validate a built permutation and select a filtered page without ranking on the request. */
-export function preparedFeedPage(value: unknown, index: Pick<IndividualIndex, 'generation' | 'total'>,
-  candidates: readonly number[], selection: FeedSelection, offset: number, size: number): number[] {
-  const order = value as PreparedFeedOrder | null;
-  if (!order || order.schemaVersion !== 1 || order.generation !== index.generation || order.mode !== selection.mode
-    || order.bucket !== feedBucket(selection.seed) || !Array.isArray(order.ordinals) || order.ordinals.length !== index.total) {
+export function isDiscoveryIndex(index: IndividualIndex): boolean {
+  const discovery = index.discovery;
+  if (discovery === undefined) return true;
+  if (!discovery || discovery.file !== 'feed.json' || (discovery.prepared && !index.summaries)) return false;
+  if (discovery.schemaVersion === 1) return (discovery.prepared === undefined || discovery.prepared === true)
+    && !('shardSize' in discovery || 'shardCount' in discovery || 'sha256' in discovery);
+  if (discovery.schemaVersion !== 2 || discovery.prepared !== true || !/^[a-f0-9]{64}$/.test(index.generation)
+    || discovery.shardSize !== FEED_SHARD_SIZE || discovery.shardCount !== Math.ceil(index.total / FEED_SHARD_SIZE)
+    || discovery.shardCount < 2 || discovery.shardCount > MAX_FEED_SHARDS) return false;
+  let start = 0;
+  for (const source of index.sources) {
+    if (!source || source.start !== start || !Number.isSafeInteger(source.count) || source.count < 0) return false;
+    start += source.count;
+  }
+  return start === index.total && FEED_MODES.every(mode => {
+    const buckets = discovery.sha256?.[mode];
+    return Array.isArray(buckets) && buckets.length === PREPARED_FEED_BUCKETS && buckets.every(files =>
+      Array.isArray(files) && files.length === discovery.shardCount && files.every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)));
+  });
+}
+
+export const feedOrderKey = (mode: FeedMode, bucket: string, shard?: number) =>
+  `orders/${mode}/${bucket}${shard === undefined ? '' : `-${shard}`}.json`;
+
+type PreparedFeedOrder = { generation: string; mode: FeedMode; bucket: string; ordinals: number[] }
+  & ({ schemaVersion: 1 } | { schemaVersion: 2; start: number; total: number });
+
+/** A complete v1 permutation, or one range of an offline-validated permutation.
+ * The digest binds a direct read to that exact range even if a well-formed
+ * ordinal was substituted from a different file with the same header. */
+async function readOrder(read: (key: string, maxBytes?: number) => Promise<string | null>,
+  index: Pick<IndividualIndex, 'generation' | 'total'>, selection: FeedSelection, layout: PartitionedDiscovery | undefined,
+  part: number): Promise<number[]> {
+  const bucket = feedBucket(selection.seed);
+  const key = feedOrderKey(selection.mode, bucket, layout ? part : undefined);
+  const text = await read(key, layout ? MAX_FEED_SHARD_BYTES : undefined);
+  if (text === null) throw new Error(`Missing prepared discovery order: ${key}`);
+  if (layout) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    const expected = layout.sha256[selection.mode][Number.parseInt(bucket, 16)][part];
+    if (Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') !== expected) {
+      throw new Error(`Prepared discovery checksum mismatch: ${key}`);
+    }
+  }
+  const order = JSON.parse(text) as PreparedFeedOrder | null;
+  const start = layout ? part * layout.shardSize : 0;
+  const count = layout ? Math.min(layout.shardSize, index.total - start) : index.total;
+  if (!order || order.generation !== index.generation || order.mode !== selection.mode || order.bucket !== bucket
+    || !Array.isArray(order.ordinals) || order.ordinals.length !== count
+    || (layout ? order.schemaVersion !== 2 || order.start !== start || order.total !== index.total : order.schemaVersion !== 1)) {
     throw new Error('Prepared discovery metadata does not match the current catalog');
   }
-  const allowed = new Uint8Array(index.total), seen = new Uint8Array(index.total);
-  for (const ordinal of candidates) allowed[ordinal] = 1;
+  return order.ordinals;
+}
+
+/** Jump to an unfiltered page, or scan one bounded range at a time until the
+ * filtered page is full. The index and postings already give the exact total. */
+export async function preparedFeedPage(read: (key: string, maxBytes?: number) => Promise<string | null>,
+  index: Pick<IndividualIndex, 'generation' | 'total' | 'discovery'>, filter: { allowed: Uint8Array; total: number } | undefined,
+  selection: FeedSelection, offset: number, size: number): Promise<number[]> {
+  const layout = index.discovery?.schemaVersion === 2 ? index.discovery : undefined;
+  const first = layout && !filter ? Math.floor(offset / layout.shardSize) : 0;
+  const count = layout?.shardCount ?? 1;
+  const total = filter?.total ?? index.total;
+  const wanted = Math.min(size, total - offset);
   const result: number[] = [];
-  let matched = 0;
-  for (const ordinal of order.ordinals) {
-    if (!Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= index.total || seen[ordinal]) throw new Error('Invalid prepared discovery permutation');
-    seen[ordinal] = 1;
-    if (allowed[ordinal] && matched++ >= offset && result.length < size) result.push(ordinal);
+  const seen = new Uint8Array(index.total);
+  let matched = first * (layout?.shardSize ?? 0);
+  for (let part = first; part < count; part++) {
+    const ordinals = await readOrder(read, index, selection, layout, part);
+    for (const ordinal of ordinals) {
+      if (!Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal >= index.total || seen[ordinal]) throw new Error('Invalid prepared discovery permutation');
+      seen[ordinal] = 1;
+      if ((!filter || filter.allowed[ordinal]) && matched++ >= offset && result.length < wanted) result.push(ordinal);
+    }
+    if (matched > total || (part === count - 1 && matched !== total)) throw new Error('Prepared discovery inventory is incomplete');
+    if (result.length === wanted) return result;
   }
-  if (matched !== candidates.length) throw new Error('Prepared discovery inventory is incomplete');
-  return result;
+  throw new Error('Prepared discovery inventory is incomplete');
 }
 
 export function isDiscoveryAsset(value: unknown, index: IndividualIndex): value is DiscoveryAsset {

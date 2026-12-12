@@ -21,6 +21,15 @@ it('decodes split UTF-8 metadata and releases its body reader', async () => {
   expect(body.locked).toBe(false);
 });
 
+it('accepts a catalog response reaching exactly 5 MiB across stream chunks', async () => {
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    controller.enqueue(new Uint8Array(5 * 1024 * 1024 - 2).fill(32));
+    controller.enqueue(new TextEncoder().encode('[]'));
+    controller.close();
+  } });
+  expect(await individualAsset({ fetch: async () => new Response(body) }, origin, 'packs/0.json')).toEqual([]);
+});
+
 it('cancels oversized metadata and releases the owned stream before parsing', async () => {
   let cancelled = false;
   const chunk = new Uint8Array(3 * 1024 * 1024).fill(32);

@@ -1,0 +1,64 @@
+name: Hub and viewer integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+    inputs:
+      viewer_ref:
+        description: Public viewer commit, tag or branch to check alongside the minimum supported release
+        type: string
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  viewer:
+    name: Native shares on ${{ matrix.ref }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slot: minimum
+            ref: v0.25.0
+          - slot: candidate
+            ref: ${{ inputs.viewer_ref || 'main' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ColmapView/colmapview.github.io
+          ref: ${{ matrix.ref }}
+          path: .tmp/viewer
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build:assets
+      - name: Build the public viewer at the origin root
+        working-directory: .tmp/viewer
+        run: |
+          npm ci
+          npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:viewer
+        env:
+          HUB_VIEWER_DIST: .tmp/viewer/dist
+      - name: Preserve native viewer screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: viewer-integration-${{ matrix.slot }}
+          path: .tmp/viewer-integration/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7

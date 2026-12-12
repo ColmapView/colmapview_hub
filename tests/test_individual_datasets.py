@@ -460,6 +460,12 @@ class IndividualDatasetsTests(unittest.TestCase):
                 path = output / 'tokens' / (shard + '.json')
                 self.assertTrue(not path.exists() or token not in json.loads(path.read_text(encoding='utf8')))
 
+            # Cache validation reads the feed itself, before Node can check the projection.
+            with (output / 'feed.json').open('r+b') as stream:
+                stream.truncate(5 * 1024 * 1024 + 1)
+            with self.assertRaisesRegex(ValueError, r'feed\.json.*5242881 bytes.*5242880 bytes'):
+                build(root)
+
     def test_publication_removes_nonopening_scenes_and_cleans_excluded_assets(self):
         temporary = Path(__file__).resolve().parents[1] / '.tmp'
         temporary.mkdir(exist_ok=True)

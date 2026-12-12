@@ -151,22 +151,24 @@ test('new scenes stay chronological, unknown dates stay last, and one-collection
   }
 });
 
-test('prepared feed pagination is complete beyond 480 scenes and rejects stale or malformed permutations', () => {
+test('prepared feed pagination is complete beyond 480 scenes and rejects stale or malformed permutations', async () => {
   const index = { generation: 'prepared-test', total: 545 };
   const ordinals = Array.from({ length: index.total }, (_, i) => index.total - 1 - i);
   const selection = { mode: 'discover', seed: '12345678' };
   const order = { schemaVersion: 1, generation: index.generation, mode: selection.mode, bucket: '12', ordinals };
-  const candidates = [...ordinals].sort((a,b) => a-b);
+  const page = (offset, filter, patch) => render.preparedFeedPage(async () => JSON.stringify({ ...order, ...patch }),
+    index, filter, selection, offset, 24);
   const all = [];
-  for (let offset = 0; offset < index.total; offset += 24) all.push(...render.preparedFeedPage(order, index, candidates, selection, offset, 24));
+  for (let offset = 0; offset < index.total; offset += 24) all.push(...await page(offset));
   assert.deepEqual(all, ordinals);
-  assert.deepEqual(render.preparedFeedPage(order, index, candidates, selection, 480, 24), ordinals.slice(480, 504));
-  const filtered = candidates.filter(i => i % 3 === 0);
-  assert.deepEqual(render.preparedFeedPage(order, index, filtered, selection, 24, 24), ordinals.filter(i => i % 3 === 0).slice(24, 48));
+  assert.deepEqual(await page(480), ordinals.slice(480, 504));
+  const allowed = Uint8Array.from({ length: index.total }, (_, i) => Number(i % 3 === 0));
+  const filtered = ordinals.filter(i => i % 3 === 0);
+  assert.deepEqual(await page(24, { allowed, total: filtered.length }), filtered.slice(24, 48));
   for (const patch of [{ generation: 'stale' }, { bucket: 'ab' }, { mode: 'new' },
     { ordinals: ordinals.slice(1) }, { ordinals: [...ordinals.slice(0,-1), ordinals[0]] },
     { ordinals: [...ordinals.slice(0,-1), 545] }]) {
-    assert.throws(() => render.preparedFeedPage({ ...order, ...patch }, index, candidates, selection, 0, 24), /discovery/);
+    await assert.rejects(page(0, undefined, patch), /discovery/);
   }
 });
 

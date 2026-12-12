@@ -1,0 +1,46 @@
+name: Hub browser matrix
+
+on:
+  schedule:
+    - cron: '17 6 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Exercise local catalog pagination and public share cards
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/matrix.json
+        run: >-
+          npm run test:browser -- --browser=${{ matrix.browser }} --reporter=list,json
+          e2e/catalog-pagination.spec.ts e2e/publications.spec.ts
+      - name: Reject empty or skipped runs
+        run: >-
+          node -e "const { stats } = require('./test-results/matrix.json');
+          if (!stats.expected || stats.skipped) throw new Error('Expected passing tests without skips: ' + JSON.stringify(stats))"
+      - name: Preserve results and failure traces
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hub-browser-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7

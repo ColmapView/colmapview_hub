@@ -22,8 +22,8 @@ export async function catalogSummaries(database: D1Database, generation: string,
   });
 }
 
-/** Operator/dev seeding; never exposed as an HTTP route. Retain the live generation until rollout. */
-export async function synchronizeCatalog(database: D1Database, generation: string, rows: PreparedCatalogRow[], retain: string[]): Promise<{ written: number; unchanged: number }> {
+/** Prepare one generation without pruning anything. An upload or its verification can still fail. */
+export async function synchronizeCatalog(database: D1Database, generation: string, rows: PreparedCatalogRow[]): Promise<{ written: number; unchanged: number }> {
   let written = 0;
   // Read bounded, indexed pages. Comparing actual bytes also repairs interrupted imports or damaged rows;
   // a matching generation name or row count alone does not prove that preparation completed correctly.
@@ -50,14 +50,32 @@ export async function synchronizeCatalog(database: D1Database, generation: strin
   const stored = await database.prepare('SELECT COUNT(*) AS count, MIN(ordinal) AS first, MAX(ordinal) AS last FROM catalog_summaries WHERE generation = ?')
     .bind(generation).first<{ count: number; first: number; last: number }>();
   if (!stored || stored.count !== rows.length || stored.first !== 0 || stored.last !== rows.length - 1) throw new Error('Prepared catalog database is incomplete');
-  const generations = [...new Set([generation, ...retain])].sort();
-  // Delete disjoint indexed ranges, rather than scanning every retained row with NOT IN.
+  return { written, unchanged: rows.length - written };
+}
+
+/** D1 assigns the rollback deadline. Repeated UI releases must not displace a previous generation. */
+export async function protectCatalog(database: D1Database, live: string, target: string): Promise<void> {
+  const generations = live === target ? [live] : [live, target];
+  const result = await database.prepare(`INSERT INTO catalog_rollbacks (generation) VALUES ${generations.map(() => '(?)').join(',')}
+    ON CONFLICT (generation) DO UPDATE SET expires_at = MAX(catalog_rollbacks.expires_at, excluded.expires_at)`)
+    .bind(...generations).run();
+  if (!result.success) throw new Error('Could not protect catalog rollback generations');
+}
+
+/** Operator only, after rollout verification under the deployment lock, or in isolated local state. */
+export async function cleanupCatalog(database: D1Database, generation: string): Promise<void> {
+  const protectedRows = await database.prepare('SELECT generation FROM catalog_rollbacks WHERE expires_at > unixepoch()')
+    .all<{ generation: string }>();
+  if (!protectedRows.success) throw new Error('Could not read catalog rollback generations');
+  const generations = [...new Set([generation, ...protectedRows.results.map(row => row.generation)])].sort();
+  const statements = [database.prepare('DELETE FROM catalog_rollbacks WHERE expires_at <= unixepoch()')];
+  // Delete disjoint indexed ranges in one transaction, rather than scanning retained rows with NOT IN.
   for (let index = 0; index <= generations.length; index++) {
     const lower = generations[index - 1], upper = generations[index];
     const conditions = [lower === undefined ? [] : ['generation > ?'], upper === undefined ? [] : ['generation < ?']].flat();
-    const result = await database.prepare(`DELETE FROM catalog_summaries WHERE ${conditions.join(' AND ')}`)
-      .bind(...[lower, upper].filter(value => value !== undefined)).run();
-    if (!result.success) throw new Error('Could not clean up the catalog database');
+    statements.push(database.prepare(`DELETE FROM catalog_summaries WHERE ${conditions.join(' AND ')}`)
+      .bind(...[lower, upper].filter(value => value !== undefined)));
   }
-  return { written, unchanged: rows.length - written };
+  const results = await database.batch(statements);
+  if (results.some(result => !result.success)) throw new Error('Could not clean up the catalog database');
 }

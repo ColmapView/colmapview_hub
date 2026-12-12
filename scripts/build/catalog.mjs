@@ -1,6 +1,8 @@
 import { readFile, readdir, mkdir, writeFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { checkCatalogProjection, writeCatalogAsset } from './catalog-assets.mjs';
 import { catalogRenderer } from './renderer.mjs';
+import { prepareDiscoveryOrders } from './discovery-orders.mjs';
 import { publicUrl } from '../catalog/catalog-import.mjs';
 import { publicationSnapshot } from '../catalog/catalog-publication.mjs';
 import { applyIndividualListings } from '../catalog/individual-listings.mjs';
@@ -9,10 +11,11 @@ import { runPython } from '../lib/python.mjs';
 import { validateNames } from '../catalog/share-names.mjs';
 
 runPython(['-m', 'scripts.catalog.build_individual_catalog']);
+const individualRoot = resolve('public/hub/datasets/individual');
+const sceneIndex = checkCatalogProjection(individualRoot);
 runPython(['-m', 'scripts.catalog.component_audit']);
 
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
-const sceneIndex = await json('public/hub/datasets/individual/index.json');
 const shareNames = validateNames(await json('data/catalog-share-names.json'));
 if (sceneIndex.unit !== 'named_scene' || Object.keys(sceneIndex.kinds).some(kind => !['COLMAP reconstruction', 'Cameras and poses', 'Camera dataset', 'Gaussian scene', 'Public scene'].includes(kind))) {
   throw new Error('Public browse entries must be named scene datasets. Refusing to publish a file inventory.');
@@ -43,8 +46,8 @@ for (const entry of snapshot.entries) {
   for (const audit of entry.audits) if (audit.sourceUrl) publicUrl(audit.sourceUrl);
   for (const fact of [...entry.facts, ...entry.audits.flatMap(audit => audit.facts)]) if (fact.url) publicUrl(fact.url);
 }
-const { catalogAuditPage, catalogSummary, canOpenIndividual, individualSummary, isCatalogSummary, decodePostings,
-  FEED_MODES, PREPARED_FEED_BUCKETS, preparedFeedSeed, feedBucket, discoveryOrder, isDiscoveryAsset } = await catalogRenderer();
+const renderer = await catalogRenderer();
+const { catalogAuditPage, catalogSummary, canOpenIndividual, individualSummary, isCatalogSummary, decodePostings } = renderer;
 let checkedScenes = 0;
 const summaries = [];
 const observed = { kind: {}, status: {}, delivery: {}, photos: {}, data: {}, viewer: {} };
@@ -102,9 +105,7 @@ for (const name of await readdir('public/hub/datasets/individual/variants')) {
 }
 if (checkedVariants !== sceneIndex.groupedVariants) throw new Error('Retained variant assets disagree with the index');
 console.log(`Validated all ${checkedScenes.toLocaleString('en-US')} scene launches against the Hub loading contract.`);
-// Build all expensive feed ranking and card projections offline. Runtime reads
-// one small permutation and only the requested summary rows, including deep pages.
-const individualRoot = resolve('public/hub/datasets/individual');
+// Project cards offline. Runtime reads only the requested summary rows.
 const summaryPackSize = sceneIndex.summaries?.packSize;
 if (!Number.isSafeInteger(summaryPackSize) || summaryPackSize < 1 || summaryPackSize > 24 || sceneIndex.summaries.format !== 'jsonl' || !sceneIndex.discovery?.prepared) throw new Error('Missing prepared browse metadata');
 await mkdir(resolve(individualRoot, 'summaries'), { recursive: true });
@@ -113,26 +114,11 @@ for (const file of await readdir(resolve(individualRoot, 'summaries'), { withFil
 }
 for (let start = 0; start < summaries.length; start += summaryPackSize) {
   const entries = summaries.slice(start, start + summaryPackSize);
-  await writeFile(resolve(individualRoot, 'summaries', `${start / summaryPackSize}.jsonl`), [
+  await writeCatalogAsset(individualRoot, `summaries/${start / summaryPackSize}.jsonl`, [
     JSON.stringify({ schemaVersion: 1, generation: sceneIndex.generation, count: entries.length }),
     ...entries.map(entry => JSON.stringify(entry)),
   ].join('\n'));
 }
-const feed = await json(resolve(individualRoot, 'feed.json'));
-if (!isDiscoveryAsset(feed, sceneIndex)) throw new Error('Invalid discovery build input');
-const candidates = summaries.map((_, ordinal) => ordinal);
-for (const mode of FEED_MODES) {
-  await mkdir(resolve(individualRoot, 'orders', mode), { recursive: true });
-  for (let bucket = 0; bucket < PREPARED_FEED_BUCKETS; bucket++) {
-    const seed = preparedFeedSeed(bucket);
-    const ordinals = discoveryOrder(feed, sceneIndex.sources, candidates, { mode, seed });
-    if (ordinals.length !== candidates.length || new Set(ordinals).size !== candidates.length) throw new Error('Incomplete prepared discovery order');
-    await writeFile(resolve(individualRoot, 'orders', mode, `${feedBucket(seed)}.json`), JSON.stringify({
-      schemaVersion: 1, generation: sceneIndex.generation, mode, bucket: feedBucket(seed), ordinals,
-    }));
-  }
-}
-console.log(`Prepared ${FEED_MODES.length * PREPARED_FEED_BUCKETS} discovery orders and ${Math.ceil(summaries.length / summaryPackSize)} small card packs.`);
 const output = resolve('public/hub/datasets');
 await mkdir(output, { recursive: true });
 // Only generated files immediately inside this fixed directory are cleaned, never source data or child directories.
@@ -140,7 +126,7 @@ for (const file of await readdir(output, { withFileTypes: true })) {
   if (file.isFile() && /^(?:index\.html|collections\.html|audit\.html|dataset-audit\.json|(?:collection-)?page-\d+\.html|[a-z0-9-]+-[a-f0-9]{12}(?:\.html|\.manifest\.json)|catalog(?:-index)?\.json)$/.test(file.name)) await unlink(resolve(output, file.name));
 }
 for (const entry of snapshot.entries) {
-  await writeFile(resolve(output, 'individual/sources', `${entry.id}.json`), JSON.stringify(entry));
+  await writeCatalogAsset(individualRoot, `sources/${entry.id}.json`, JSON.stringify(entry));
   if (entry.modelManifest) await writeFile(resolve(output, `${entry.id}.manifest.json`), JSON.stringify(entry.modelManifest));
 }
 await writeFile(resolve(output, 'catalog-index.json'), JSON.stringify(snapshot.entries.map(catalogSummary)));
@@ -150,3 +136,6 @@ if (snapshot.auditSummary) {
   await writeFile(resolve(output, 'dataset-audit.json'), JSON.stringify(audit));
 }
 console.log(`Built metadata for ${snapshot.entries.length} source collections and the catalog audit page; legacy HTML is removed.`);
+const feed = await json(resolve(individualRoot, 'feed.json'));
+const files = await prepareDiscoveryOrders(resolve('public'), sceneIndex, feed, renderer);
+console.log(`Prepared ${renderer.FEED_MODES.length * renderer.PREPARED_FEED_BUCKETS} discovery orders in ${files} files and ${Math.ceil(summaries.length / summaryPackSize)} small card packs.`);

@@ -1,4 +1,5 @@
 import { CATALOG_ACCESS_OPTIONS } from '../shared/catalog-controls';
+import assetPolicy from '../shared/individual-assets.json';
 import { INDIVIDUAL_PAGE_SIZE, canOpenIndividual, individualEntry, individualSummary, individualTokens, matchesIndividualDataset } from '../shared/individual-catalog';
 import type { IndividualIndex, IndividualPage, IndividualRecord, IndividualSource } from '../shared/individual-catalog';
 import { isCatalogSummary } from '../shared/catalog';
@@ -6,17 +7,17 @@ import type { CatalogEntry, CatalogSummary } from '../shared/catalog';
 import { licenseCategory } from '../shared/license-categories';
 import { InputError } from './validation';
 import { catalogSummaries } from './catalog-store';
-import { FEED_MODES, defaultFeedSeed, discoveryOrder, feedBucket, feedMode, isDiscoveryAsset, preparedFeedPage } from '../shared/discovery';
+import { FEED_MODES, defaultFeedSeed, discoveryOrder, feedMode, isDiscoveryAsset, isDiscoveryIndex, preparedFeedPage } from '../shared/discovery';
 
 const ROOT = '/hub/datasets/individual/';
-const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 const MAX_PARALLEL_PACK_READS = 4;
 type Assets = Pick<Fetcher, 'fetch'>;
 
 /** Only operator-built, fixed same-origin asset keys are read. Submitted data URLs
  * never enter this reader, and the private share-link bucket is not involved. */
-async function individualAssetText(assets: Assets, origin: string, path: string): Promise<string | null> {
-  if (!/^(?:(?:index|feed)\.json|summaries\/\d+\.jsonl|(?:(?:packs|summaries)\/\d+|orders\/(?:discover|random|new)\/[a-f0-9]{2}|(?:ids|variants)\/[a-f0-9]{2}|tokens\/[a-f0-9]{3}|facets\/[a-f0-9]{16}|sources\/[a-z0-9-]+-[a-f0-9]{12})\.json)$/.test(path)) throw new Error('Invalid built catalog key');
+async function individualAssetText(assets: Assets, origin: string, path: string, maxBytes = assetPolicy.maxBytes): Promise<string | null> {
+  if (!/^(?:(?:index|feed)\.json|summaries\/\d+\.jsonl|(?:(?:packs|summaries)\/\d+|orders\/(?:discover|random|new)\/[a-f0-9]{2}(?:-\d+)?|(?:ids|variants)\/[a-f0-9]{2}|tokens\/[a-f0-9]{3}|facets\/[a-f0-9]{16}|sources\/[a-z0-9-]+-[a-f0-9]{12})\.json)$/.test(path)) throw new Error('Invalid built catalog key');
+  const bound = Math.min(assetPolicy.maxBytes, maxBytes);
   const response = await assets.fetch(new Request(origin + ROOT + path));
   if (response.status === 404) return null;
   if (!response.ok || !response.body) throw new Error('Catalog metadata unavailable');
@@ -29,7 +30,7 @@ async function individualAssetText(assets: Assets, origin: string, path: string)
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > MAX_ASSET_BYTES) throw new Error('Built catalog asset exceeds the reader bound');
+      if (length > bound) throw new Error('Built catalog asset exceeds the reader bound');
       parts.push(decoder.decode(value, { stream: true }));
     }
   } finally {
@@ -50,8 +51,7 @@ export async function individualIndex(assets: Assets, origin: string): Promise<I
     || !Number.isSafeInteger(index.packSize) || index.packSize < 1 || index.packSize > 2048
     || index.groupedVariants !== undefined && (!Number.isSafeInteger(index.groupedVariants) || index.groupedVariants < 0 || index.groupedVariants > 10000000)
     || !Array.isArray(index.sources) || index.sources.length > 10000
-    || index.discovery && (index.discovery.schemaVersion !== 1 || index.discovery.file !== 'feed.json'
-      || index.discovery.prepared !== undefined && index.discovery.prepared !== true || index.discovery.prepared && !index.summaries)
+    || !isDiscoveryIndex(index)
     || index.summaries && (index.summaries.schemaVersion !== 1 || !Number.isSafeInteger(index.summaries.packSize)
       || index.summaries.packSize < 1 || index.summaries.packSize > INDIVIDUAL_PAGE_SIZE
       || index.summaries.format !== undefined && index.summaries.format !== 'jsonl')) throw new Error('Invalid individual catalog index');
@@ -64,6 +64,7 @@ export function decodePostings(encoded: string, total: number): Uint32Array {
   const bytes = atob(encoded);
   let count = 0;
   for (let index = 0; index < bytes.length; index++) if (bytes.charCodeAt(index) < 128) count++;
+  if (count > total) throw new Error('Invalid catalog posting count');
   const values = new Uint32Array(count);
   let ordinal = 0, delta = 0, shift = 0, position = 0;
   for (let index = 0; index < bytes.length; index++) {
@@ -166,14 +167,19 @@ async function individualSummaries(assets: Assets, origin: string, index: Indivi
 export async function searchIndividuals(assets: Assets, origin: string, index: IndividualIndex, filters: URLSearchParams, database?: D1Database): Promise<IndividualPage> {
   const terms = individualTokens(filters.get('q') || '');
   const shards = await Promise.all(terms.map(tokenShard));
-  const uniqueShards = [...new Set(shards)];
-  const maps = new Map(await Promise.all(uniqueShards.map(async shard => [shard,
-    await individualAsset<Record<string, string>>(assets, origin, `tokens/${shard}.json`)] as const)));
-  const postings: Uint32Array[] = terms.map((term, position) => {
-    const mapping = maps.get(shards[position]);
-    const encoded = mapping && Object.hasOwn(mapping, term) ? mapping[term] : undefined;
-    return encoded === undefined ? new Uint32Array() : decodePostings(encoded, index.total);
-  });
+  // Intersect as we go; don't retain all token maps and a dozen decoded
+  // posting lists while scanning an order.
+  let candidates: Uint32Array | undefined;
+  for (const shard of new Set(shards)) {
+    const mapping = await individualAsset<Record<string, string>>(assets, origin, `tokens/${shard}.json`);
+    for (let position = 0; position < terms.length; position++) {
+      if (shards[position] !== shard) continue;
+      const term = terms[position];
+      const posting = mapping && Object.hasOwn(mapping, term) ? decodePostings(mapping[term], index.total) : new Uint32Array();
+      candidates = candidates ? intersectPostings(candidates, posting) : posting;
+    }
+    if (!candidates?.length) break;
+  }
   const feed = index.discovery ? { mode: feedMode(filters.get('sort')), seed: filters.get('seed') || defaultFeedSeed() } : undefined;
   for (const field of ['kind', 'status', 'delivery', 'viewer', 'photos', 'data']) {
     const value = filters.get(field);
@@ -181,13 +187,12 @@ export async function searchIndividuals(assets: Assets, origin: string, index: I
     const values = index.facets[field];
     const facet = values && Object.hasOwn(values, value) ? values[value] : undefined;
     if (!facet) return { entries: [], total: 0, page: 1, pages: 1, generation: index.generation, ...(feed ? { feed } : {}) };
+    if (candidates?.length === 0) continue;
     const encoded = await individualAsset<{ postings: string }>(assets, origin, `facets/${facet.file}.json`);
     if (!encoded) throw new Error('Catalog facet missing');
-    postings.push(decodePostings(encoded.postings, index.total));
+    const posting = decodePostings(encoded.postings, index.total);
+    candidates = candidates ? intersectPostings(candidates, posting) : posting;
   }
-  postings.sort((a, b) => a.length - b.length);
-  let candidates = postings[0];
-  for (let position = 1; position < postings.length && candidates.length; position++) candidates = intersectPostings(candidates, postings[position]);
   const sources = index.sources.filter(source => matchesIndividualDataset(source, filters.get('dataset') || '')
     && (!filters.get('provider') || source.provider === filters.get('provider')) && (!filters.get('license') || source.license === filters.get('license'))
     && (!filters.get('access') || source.access === filters.get('access'))
@@ -195,38 +200,48 @@ export async function searchIndividuals(assets: Assets, origin: string, index: I
   const requested = Number(filters.get('page') || 1);
   let total = 0;
   let selected: number[] = [];
-  const matched: number[] = [];
+  // Only the legacy, unprepared feed ranks a list of matching ordinals.
+  const matched = feed && !index.discovery!.prepared ? [] as number[] : undefined;
+  let allowed: Uint8Array | undefined;
   const requestedStart = (requested - 1) * INDIVIDUAL_PAGE_SIZE;
   if (!candidates) {
     for (const source of sources) {
-      if (feed) for (let offset = 0; offset < source.count; offset++) matched.push(source.start + offset);
-      const start = Math.max(0, requestedStart - total);
-      const end = Math.min(source.count, requestedStart + INDIVIDUAL_PAGE_SIZE - total);
-      for (let offset = start; offset < end; offset++) selected.push(source.start + offset);
+      if (matched) for (let offset = 0; offset < source.count; offset++) matched.push(source.start + offset);
+      if (!feed) {
+        const start = Math.max(0, requestedStart - total);
+        const end = Math.min(source.count, requestedStart + INDIVIDUAL_PAGE_SIZE - total);
+        for (let offset = start; offset < end; offset++) selected.push(source.start + offset);
+      }
       total += source.count;
     }
+    if (index.discovery?.prepared && total && total !== index.total) {
+      allowed = new Uint8Array(index.total);
+      for (const source of sources) allowed.fill(1, source.start, source.start + source.count);
+    }
   } else {
+    if (index.discovery?.prepared && candidates.length) allowed = new Uint8Array(index.total);
     let sourcePosition = 0;
     for (const ordinal of candidates) {
       while (sourcePosition < sources.length && ordinal >= sources[sourcePosition].start + sources[sourcePosition].count) sourcePosition++;
       const source = sources[sourcePosition];
       if (!source) break;
       if (ordinal < source.start) continue;
-      if (feed) matched.push(ordinal);
-      if (total >= requestedStart && selected.length < INDIVIDUAL_PAGE_SIZE) selected.push(ordinal);
+      if (allowed) allowed[ordinal] = 1;
+      else if (matched) matched.push(ordinal);
+      else if (total >= requestedStart && selected.length < INDIVIDUAL_PAGE_SIZE) selected.push(ordinal);
       total++;
     }
   }
   const pages = Math.max(1, Math.ceil(total / INDIVIDUAL_PAGE_SIZE));
   if (requested > pages) throw new InputError('Dataset page does not exist.', 404);
   if (feed && total) {
-    if (index.discovery!.prepared) {
-      const order = await individualAsset<unknown>(assets, origin, `orders/${feed.mode}/${feedBucket(feed.seed)}.json`);
-      selected = preparedFeedPage(order, index, matched, feed, requestedStart, INDIVIDUAL_PAGE_SIZE);
-    } else {
+    if (matched) {
       const asset = await individualAsset<unknown>(assets, origin, 'feed.json');
       if (!isDiscoveryAsset(asset, index)) throw new Error('Discovery metadata does not match the current catalog');
       selected = discoveryOrder(asset, sources, matched, feed, requestedStart + INDIVIDUAL_PAGE_SIZE).slice(requestedStart);
+    } else {
+      selected = await preparedFeedPage((key, maxBytes) => individualAssetText(assets, origin, key, maxBytes), index,
+        allowed && total !== index.total ? { allowed, total } : undefined, feed, requestedStart, INDIVIDUAL_PAGE_SIZE);
     }
   }
   if (index.summaries) return { entries: database ? await catalogSummaries(database, index.generation, selected)
