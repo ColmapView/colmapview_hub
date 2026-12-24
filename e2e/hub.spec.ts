@@ -67,10 +67,10 @@ test('public catalog analytics waits for cookie consent and uses clean URLs with
   await settings.click();
   await page.getByRole('button', { name: 'No thanks', exact: true }).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Analytics settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Analytics settings', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Optional analytics' })).toBeHidden();
   expect(tags).toHaveLength(0);
-  await page.getByRole('button', { name: 'Analytics settings' }).click();
+  await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
   await page.evaluate(() => scrollTo(0, 0));
   await page.getByRole('button', { name: 'Allow analytics', exact: true }).click();
   expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -111,12 +111,12 @@ test('public catalog analytics withdraws consent across tabs and discards loaded
   await expect.poll(() => otherTags.length).toBe(1);
   await seedAnalyticsCookies(context);
   await context.addCookies([{ name: 'unrelated_preference', value: 'keep', url: production }]);
-  await page.getByRole('button', { name: 'Analytics settings' }).click();
+  await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
   const reloads = [page.waitForEvent('domcontentloaded'), other.waitForEvent('domcontentloaded')];
   await page.getByRole('button', { name: 'No thanks', exact: true }).click();
   await Promise.all(reloads);
   for (const tab of [page, other]) {
-    await expect(tab.getByRole('button', { name: 'Analytics settings' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Analytics settings', exact: true })).toBeVisible();
     expect(await tab.evaluate(() => 'dataLayer' in window)).toBe(false);
     await tab.unrouteAll({ behavior: 'wait' });
   }
@@ -136,7 +136,7 @@ for (const signal of ['doNotTrack', 'globalPrivacyControl'] as const) {
     }, { key: choiceKey, signal });
     await page.goto(analyticsCatalog);
     await expect(page.getByRole('region', { name: 'Optional analytics' })).toBeHidden();
-    await page.getByRole('button', { name: 'Analytics settings' }).click();
+    await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Allow analytics', exact: true })).toBeEnabled();
     await expect(page.locator('#analytics-status')).toContainText(signal === 'doNotTrack' ? 'Do Not Track' : 'Global Privacy Control');
     expect(await page.evaluate(() => 'dataLayer' in window)).toBe(false);
@@ -164,7 +164,7 @@ test('public catalog analytics rejects an outdated notice even with saved cookie
   await page.goto(analyticsCatalog);
   expect(await page.evaluate(() => 'dataLayer' in window)).toBe(false);
   expect((await context.cookies()).filter(cookie => analyticsCookieNames.includes(cookie.name))).toEqual([]);
-  await expect(page.getByRole('button', { name: 'Analytics settings' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Analytics settings', exact: true })).toBeHidden();
   expect(tags).toHaveLength(0);
   await page.unrouteAll({ behavior: 'wait' });
 });
@@ -191,7 +191,7 @@ test('public catalog analytics withdraws for a new privacy signal and does not r
     dispatchEvent(new Event('pageshow'));
   });
   await reload;
-  await expect(page.getByRole('button', { name: 'Analytics settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Analytics settings', exact: true })).toBeVisible();
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, choiceKey)).toBe('decline');
   expect(await page.evaluate(() => 'dataLayer' in window)).toBe(false);
   expect((await context.cookies()).filter(cookie => analyticsCookieNames.includes(cookie.name))).toEqual([]);
@@ -294,7 +294,7 @@ test('public catalog analytics disables measurement if saving withdrawal fails',
   await page.evaluate(() => Object.defineProperty(Storage.prototype, 'setItem', {
     configurable: true, value() { throw new DOMException('Storage full', 'QuotaExceededError'); },
   }));
-  await page.getByRole('button', { name: 'Analytics settings' }).click();
+  await page.getByRole('button', { name: 'Analytics settings', exact: true }).click();
   await page.getByRole('button', { name: 'Allow analytics', exact: true }).click();
   await expect(page.locator('#analytics-status')).toContainText('Your current analytics setting is unchanged');
   await page.getByRole('button', { name: 'No thanks', exact: true }).click();

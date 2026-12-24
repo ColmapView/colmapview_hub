@@ -139,7 +139,7 @@ html:has(.catalog-browse) { scroll-padding-top: 64px; scroll-padding-bottom: cal
 .catalog-primary .catalog-field-dataset { flex: 0 1 220px; }
 .catalog-filters input, .catalog-filters select { width: 100%; }
 /* The viewer's ghost-button geometry, shared by navigation and card controls. */
-.icon-button, .site-nav .icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: 32px; height: 32px; min-height: 32px; padding: var(--sp-1); border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 0.75rem; line-height: 1; text-decoration: none; cursor: pointer; user-select: none; transition: background-color .12s ease-out, color .12s ease-out, border-color .12s ease-out; }
+.icon-button, .site-nav .icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; box-sizing: border-box; width: 32px; height: 32px; min-height: 32px; padding: var(--sp-1); border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-secondary); font-family: inherit; line-height: 1; text-decoration: none; cursor: pointer; user-select: none; transition: background-color .12s ease-out, color .12s ease-out, border-color .12s ease-out; }
 .icon-button.labeled-control { width: auto; padding-inline: var(--sp-2); gap: var(--sp-1); white-space: nowrap; }
 .control-label { font-size: 0.75rem; font-weight: 500; line-height: 1; }
 .icon-button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); text-decoration: none; }
