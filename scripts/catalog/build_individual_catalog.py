@@ -18,8 +18,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .scene_datasets import scene_records, named_variant_groups, MAX_SCENE_FILE_LINKS
-from .scene_qualification import apply_calibration_review, apply_source_integrity_review, launch_manifest_asset, native_launch_manifest, native_evidence, native_scene_reviews, public_launch_manifest, qualified_evidence, scene_key, verified_scene_reviews, verified_source_entry
-from .scene_photos import apply_photo_evidence, photo_scene_reviews
+from .scene_qualification import apply_calibration_review, apply_source_integrity_review, launch_manifest_asset, native_evidence, native_scene_reviews, public_launch_manifest, qualified_evidence, scene_key, verified_scene_reviews, verified_source_entry
+from .scene_photos import apply_photo_evidence, native_photo_assets, photo_scene_reviews
 from .scene_contents import apply_content_evidence, apply_thumbnail_evidence, content_scene_reviews
 from .scene_manifests import apply_manifest_evidence, manifest_assets, manifest_scene_reviews
 from .video_frames import apply_video_frames, video_frame_assets, video_frame_reviews
@@ -346,8 +346,8 @@ def build(root=Path('.')):
     matched_manifests = set()
     matched_videos = set()
     matched_video_mappings = set()
-    generated_manifests = {}
     parents = {entry['sourceId']: entry for entry in catalog['entries']}
+    generated_manifests, downsampled = native_photo_assets(parents, native_scenes, photo_reviews, hf_url)
     for review in manifest_reviews.values():
         generated_manifests.update(manifest_assets(review, parents[review['sourceId']], hf_url))
     for key, review in video_reviews.items():
@@ -360,11 +360,6 @@ def build(root=Path('.')):
     for review in photo_archives.values():
         name, body = archive_asset(review, parents[review['sourceId']], hf_url)
         generated_manifests[name] = body
-    for review in native_scenes.values():
-        manifest = native_launch_manifest(parents[review['sourceId']], review, hf_url)
-        if manifest:
-            name, body = launch_manifest_asset(manifest)
-            generated_manifests[name] = body
     for review in verified_scenes.values():
         manifest = public_launch_manifest(review) if parents[review['sourceId']]['provider'] == 'public' else None
         if manifest:
@@ -549,7 +544,8 @@ def build(root=Path('.')):
                 continue
             photo_review = photo_reviews.get(review_key)
             if photo_review:
-                proof = apply_photo_evidence(entry, row, revision, proof, photo_review)
+                proof = apply_photo_evidence(entry, row, revision, proof, photo_review,
+                                             downsampled_manifest=downsampled.get(review_key))
                 matched_photos.add(review_key)
             elif photo_policy['coverage'] == 'all_published_scenes':
                 raise ValueError('Published scene is missing pinned photo evidence; recheck its availability')

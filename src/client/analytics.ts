@@ -51,11 +51,13 @@ export function initializeAnalytics(): void {
 
   const panel = document.querySelector<HTMLElement>('#analytics-choice');
   const settings = document.querySelector<HTMLButtonElement>('#analytics-settings');
+  const barTrigger = document.querySelector<HTMLButtonElement>('[data-analytics-trigger]');
   const allow = document.querySelector<HTMLButtonElement>('#analytics-allow');
   const decline = document.querySelector<HTMLButtonElement>('#analytics-decline');
   const status = document.querySelector<HTMLElement>('#analytics-status');
   const close = document.querySelector<HTMLButtonElement>('#analytics-close');
   if (!panel || !settings || !allow || !decline || !status || !close) return;
+  let opener: HTMLButtonElement = settings;
   if (panel.dataset.analyticsConsentVersion !== String(POLICY_VERSION)) {
     // A cached older notice can load a newer script during deployment.
     clearAnalyticsCookies();
@@ -74,13 +76,17 @@ export function initializeAnalytics(): void {
     panel.hidden = !open;
     settings.hidden = open;
     settings.setAttribute('aria-expanded', String(open));
+    if (barTrigger) {
+      barTrigger.hidden = open;
+      barTrigger.setAttribute('aria-expanded', String(open));
+    }
     const signals = privacySignals();
     const name = signals & 2 ? 'Global Privacy Control' : 'Do Not Track';
     const active = started && permitted(savedChoice()) && !analytics[DISABLE_KEY];
     status.textContent = signals
       ? active ? `Analytics allowed here; ${name} remains on.` : `${name} is on. Analytics stays off unless you allow it here.`
       : active ? 'Analytics is on.' : '';
-    if (focus) (open ? decline : settings).focus({ preventScroll: true });
+    if (focus) (open ? decline : opener).focus({ preventScroll: true });
   };
   const reconcile = () => {
     let choice = savedChoice();
@@ -126,10 +132,14 @@ export function initializeAnalytics(): void {
     if (choice === 'allow' && analytics[DISABLE_KEY]) { location.reload(); return; }
     reconcile();
     if (choice === 'allow') gtag?.('event', 'consent_granted', { consent_revision: POLICY_VERSION });
-    settings.focus({ preventScroll: true });
+    opener.focus({ preventScroll: true });
   };
   settings.hidden = false;
-  settings.addEventListener('click', () => show(panel.hidden, true));
+  if (barTrigger) {
+    barTrigger.hidden = false;
+    barTrigger.addEventListener('click', () => { opener = barTrigger; show(panel.hidden, true); });
+  }
+  settings.addEventListener('click', () => { opener = settings; show(panel.hidden, true); });
   close.addEventListener('click', () => show(false, true));
   panel.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); show(false, true); }

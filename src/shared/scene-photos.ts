@@ -57,4 +57,6 @@ export interface ScenePhotoAudit {
   sampleWidth?: number;
   sampleHeight?: number;
   sampleCalibration?: { width: number; height: number; sha256: string };
+  downsample?: { factor: number; metadataPath: string; metadataSha256: string; registeredNamesSha256: string;
+    orientation: 1; originalManifestSha256: string };
 }

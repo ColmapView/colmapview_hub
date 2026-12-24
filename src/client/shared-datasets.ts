@@ -54,8 +54,14 @@ function sharedCard(entry: SharedDataset, hubPath: string, host?: ViewerHost): H
   link.setAttribute('aria-label', `Open in viewer: ${entry.title}`); title.append(link);
   const info = document.createElement('button'); info.type = 'button'; info.className = 'dataset-info icon-button'; info.title = 'Dataset information';
   info.append(sharedIcon('info'));
+  const infoLabel = document.createElement('span'); infoLabel.className = 'dataset-info-label'; infoLabel.setAttribute('aria-hidden', 'true'); infoLabel.textContent = 'Metadata';
+  info.append(infoLabel);
   info.setAttribute('aria-label', `Metadata for ${entry.title}`); info.setAttribute('aria-haspopup', 'dialog'); info.setAttribute('aria-expanded', 'false');
   info.setAttribute('aria-controls', `metadata-shared-${entry.id}`);
+  const subtitle = document.createElement('p'); subtitle.className = 'dataset-card-subtitle';
+  const shareCode = document.createElement('code'); shareCode.className = 'mono-id'; shareCode.textContent = `/s/${entry.id}`;
+  const cue = document.createElement('span'); cue.className = 'dataset-open-cue'; cue.setAttribute('aria-hidden', 'true'); cue.textContent = 'Open 3D ↗';
+  subtitle.append(shareCode, cue);
   const image = document.createElement('img'); image.src = entry.previewBase64 ? `data:image/jpeg;base64,${entry.previewBase64}` : `${hubPath}/${entry.id}/preview.jpg`; image.alt = ''; image.loading = 'lazy';
   image.width = 320; image.height = 168; image.className = 'shared-dataset-preview';
   const originalUrl = publicationSource(entry.viewerUrl);
@@ -124,7 +130,7 @@ function sharedCard(entry: SharedDataset, hubPath: string, host?: ViewerHost): H
   const copied = document.createElement('span'); copied.className = 'note'; copied.dataset.copyStatus = ''; copied.setAttribute('role', 'status');
   primary.append(source, copy, copied); links.append(primary, secondary);
   content.append(name, facts, description, ...(contents.textContent ? [contents] : []), checks); panel.append(header, content, links);
-  const body = document.createElement('div'); body.className = 'dataset-card-body'; body.append(title, tags);
+  const body = document.createElement('div'); body.className = 'dataset-card-body'; body.append(title, subtitle, tags);
   article.append(preview, body, panel);
   return article;
 }

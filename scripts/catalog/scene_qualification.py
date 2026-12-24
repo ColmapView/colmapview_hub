@@ -58,6 +58,10 @@ def launch_manifest_asset(manifest):
     return name, body
 
 
+def launch_viewer_url(name):
+    return 'https://colmapview.opsiclear.com/?url=' + quote(LAUNCH_ASSETS + name, safe='')
+
+
 def source_snapshot(receipts):
     rows = sorted((item['url'], item['bytes'], item['sha256']) for item in receipts)
     return hashlib.sha256(json.dumps(rows, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
@@ -263,7 +267,7 @@ def native_evidence(entry, row, revision, review, hf_url):
     manifest = native_launch_manifest(entry, review, hf_url)
     if manifest:
         name, _ = launch_manifest_asset(manifest)
-        proof['viewerUrl'] = 'https://colmapview.opsiclear.com/?url=' + quote(LAUNCH_ASSETS + name, safe='')
+        proof['viewerUrl'] = launch_viewer_url(name)
     return proof, 'COLMAP cameras and poses' if camera_only else 'COLMAP'
 
 

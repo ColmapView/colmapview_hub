@@ -21,6 +21,8 @@
       control.title = `Appearance: ${labels[preference]}. Switch to ${labels[next[preference]]}.`;
       control.setAttribute('aria-label', control.title);
       for (const image of control.querySelectorAll<HTMLElement>('[data-theme-icon]')) image.hidden = image.dataset.themeIcon !== preference;
+      const text = control.querySelector<HTMLElement>('[data-theme-label]');
+      if (text) text.textContent = labels[preference];
     }
   };
   preference = read();

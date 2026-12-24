@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.0 — 2026-12-24
+
+- Add removable active filter chips, a pause/resume auto-load toggle, card collection/share subtitles with Open 3D cues, labeled Search/Filters/About controls, Metadata labels, and a footbar analytics trigger.
+
+- Open Truck (BashfulTern) with its publisher’s half-resolution photos. All 251 registered names match. Existing model-only links still open without photos; reopen Truck from the Hub to use the new link.
+
 - Exercise real short links against compiled viewer releases in Chromium. Large catalogs can read discovery orders in smaller parts while preserving filtered results and pagination.
 
 - Deployment and recovery share one cross-machine D1 lock. Releases verify the live site and catalog generation and run smoke checks before cleanup. Seven-day rollback generations are preserved, including for UI-only deployments; first-install bootstrap remains separate.

@@ -15,6 +15,17 @@ const FILTER_LABELS: Record<string, string> = { dataset: 'Collection', licenseCa
   kind: 'Type', provider: 'Provider', access: 'Access', license: 'License', status: 'Evidence', photos: 'Images',
   data: 'Available data', delivery: 'Delivery', viewer: 'Viewer' };
 
+export function catalogActiveFilters(filters: URLSearchParams, values: Record<string, string> = {}): { field: string; label: string; valueLabel: string }[] {
+  const items: { field: string; label: string; valueLabel: string }[] = [];
+  const query = filters.get('q')?.trim();
+  if (query) items.push({ field: 'q', label: 'Search', valueLabel: query });
+  for (const [field, label] of Object.entries(FILTER_LABELS)) {
+    const raw = filters.get(field);
+    if (raw) items.push({ field, label, valueLabel: values[field] || raw });
+  }
+  return items;
+}
+
 export function catalogFilterState(filters: URLSearchParams, values: Record<string, string> = {}) {
   const active = Object.entries(FILTER_LABELS).filter(([field]) => filters.get(field));
   const description = active.map(([field, label]) => `${label}: ${values[field] || filters.get(field)}`).join(' · ');

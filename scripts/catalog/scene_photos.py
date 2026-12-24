@@ -2,14 +2,52 @@
 
 from copy import deepcopy
 import re
-from .scene_qualification import scene_key
+from .scene_qualification import launch_manifest_asset, launch_viewer_url, native_launch_manifest, scene_key
 from .scene_contents import is_metadata_sidecar, source_path
+from .scene_datasets import scene_root
+from .photo_routing import safe_photo
 from .photo_sources import source_photo_url, validate_photo_source
 
 
 PHOTO_STATES = {'sample_checked', 'partial', 'not_included', 'not_found',
                 'path_policy_required', 'companion_archive', 'review_required', 'not_checked'}
 SAMPLE_STATES = {'sample_checked', 'partial', 'path_policy_required'}
+
+
+def _sha256(value):
+    return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) is not None
+
+
+def _check_downsample(parent, scene, exact_name):
+    audit = scene['audit']
+    receipt = audit['downsample']
+    calibration = audit.get('sampleCalibration')
+    if (not isinstance(receipt, dict) or parent.get('provider') != 'huggingface' or parent.get('access') != 'public'
+            or scene.get('kind') not in ('colmap', 'cameras') or scene.get('archive') or audit.get('archive')
+            or not exact_name or audit['status'] != 'sample_checked' or audit.get('listingComplete') is not True
+            or audit.get('samplePixels') != 'decoded' or audit.get('sampleDimensionsMatch') is not False
+            or not calibration or type(receipt.get('orientation')) is not int or receipt['orientation'] != 1
+            or not _sha256(audit.get('sampleSha256'))
+            or not all(_sha256(receipt.get(key)) for key in ('metadataSha256', 'registeredNamesSha256', 'originalManifestSha256'))):
+        raise ValueError('Downsampled photos require a pinned native scene, decoded registered sample and complete receipts')
+    root = audit.get('sceneRoot', '')
+    scope = scene_root(scene['kind'], scene['path'])
+    metadata = receipt.get('metadataPath')
+    if (not source_path(root) or root.rpartition('/')[0] != scope
+            or not safe_photo(audit['samplePath']) or audit['samplePath'] != root + '/' + audit['sampleRegisteredName']
+            or not source_path(metadata) or is_metadata_sidecar(metadata) or metadata.rpartition('/')[0] != scope
+            or not metadata.endswith('.json') or re.search(r'[?#\x00-\x1f]', metadata)):
+        raise ValueError('Downsampled photos require the exact registered path and adjacent publisher metadata')
+    names = audit.get('nameCheck')
+    if (not names or 'scope' in names or names['registered'] != names['matched']
+            or names.get('missing') != 0 or names.get('ambiguous') != 0):
+        raise ValueError('Downsampled photos require complete, unambiguous registered names')
+    factor = receipt.get('factor')
+    # Round each dimension to the nearest pixel, with half pixels rounded up.
+    if (type(factor) is not int or factor < 2
+            or audit['sampleWidth'] != (calibration['width'] + factor // 2) // factor
+            or audit['sampleHeight'] != (calibration['height'] + factor // 2) // factor):
+        raise ValueError('Photo dimensions do not match the declared integer downsample')
 
 
 def photo_scene_reviews(catalog, policy):
@@ -28,11 +66,11 @@ def photo_scene_reviews(catalog, policy):
             status = audit.get('status')
             pending_inventory = (status == 'not_checked' and audit.get('listingComplete') is False
                                  and audit.get('policy') == 'photo_inventory_pending' and not audit.get('samplePath'))
-            exact_sample = (status in SAMPLE_STATES and audit.get('policy') == 'exact_registered_sample'
-                            and isinstance(audit.get('sampleRegisteredName'), str) and bool(audit['sampleRegisteredName'])
-                            and re.fullmatch('[a-f0-9]{64}', audit.get('samplePrefixSha256', '')) is not None
-                            and (audit.get('sampleDimensionsMatch') is True
-                                 or status == 'path_policy_required' and audit.get('sampleDimensionsMatch') is False))
+            exact_name = (status in SAMPLE_STATES and audit.get('policy') == 'exact_registered_sample'
+                          and isinstance(audit.get('sampleRegisteredName'), str) and bool(audit['sampleRegisteredName'])
+                          and _sha256(audit.get('samplePrefixSha256')))
+            exact_sample = exact_name and (audit.get('sampleDimensionsMatch') is True
+                                           or status == 'path_policy_required' and audit.get('sampleDimensionsMatch') is False)
             if (status not in PHOTO_STATES or not audit.get('summary') or not audit.get('checkedAt')
                     or not audit.get('policy') or not scene.get('files')
                     or audit.get('listingComplete') is not True and not pending_inventory and not exact_sample):
@@ -78,7 +116,7 @@ def photo_scene_reviews(catalog, policy):
                 if (not isinstance(calibration, dict)
                         or any(type(value) is not int or value < 1 for value in
                                (calibration.get('width'), calibration.get('height'), audit.get('sampleWidth'), audit.get('sampleHeight')))
-                        or not re.fullmatch('[a-f0-9]{64}', calibration.get('sha256', ''))
+                        or not _sha256(calibration.get('sha256'))
                         or not sample_read
                         or type(audit.get('sampleDimensionsMatch')) is not bool
                         or audit['sampleDimensionsMatch'] != (calibration['width'] == audit['sampleWidth']
@@ -89,6 +127,8 @@ def photo_scene_reviews(catalog, policy):
                 check = audit.get(field)
                 if not check:
                     continue
+                if not isinstance(check, dict):
+                    raise ValueError('Invalid photo coverage counts')
                 total = check.get('registered' if field != 'mappingCheck' else 'entries')
                 matched = check.get('matched')
                 if (type(total) is not int or type(matched) is not int or not 0 <= matched <= total
@@ -101,6 +141,8 @@ def photo_scene_reviews(catalog, policy):
                     if (field != 'nameCheck' or check.get('scope') != 'prefix'
                             or type(check.get('totalRegistered')) is not int or check['totalRegistered'] < total):
                         raise ValueError('Sampled photo names require explicit prefix and total registered counts')
+            if 'downsample' in audit:
+                _check_downsample(parent, scene, exact_name)
             if status == 'companion_archive':
                 archive = audit.get('archive') or {}
                 archive_format = archive.get('format', 'zip')
@@ -134,7 +176,35 @@ def photo_scene_reviews(catalog, policy):
     return reviews
 
 
-def apply_photo_evidence(entry, row, revision, proof, review):
+def native_photo_assets(parents, native_scenes, photo_reviews, hf_url):
+    """Regenerate the immutable native launches as well as reviewed photo siblings."""
+    assets, downsampled = {}, {}
+    for key, native in native_scenes.items():
+        parent = parents[key[0]]
+        original = native_launch_manifest(parent, native, hf_url)
+        if original:
+            name, body = launch_manifest_asset(original)
+            assets[name] = body
+        review = photo_reviews.get(key)
+        if not review or 'downsample' not in review['audit']:
+            continue
+        audit = review['audit']
+        camera = native.get('countAudit', {}).get('files', {}).get('cameras')
+        if (not original or original.get('skipImages') is not True
+                or name != audit['downsample']['originalManifestSha256'] + '.manifest.json'
+                or native['revision'] != review['revision'] or native['files'] != review['files']
+                or native['cameras'] != 1 or native['images'] != audit['nameCheck']['registered']
+                or camera and camera['sha256'] != audit['sampleCalibration']['sha256']):
+            raise ValueError('Downsampled photos must match the skipped native launch, single camera and every registered pose')
+        sibling = {key: value for key, value in original.items() if key not in ('skipImages', 'images')}
+        sibling['imagesPath'] = hf_url(parent, native['revision'], audit['sceneRoot']) + '/'
+        name, body = launch_manifest_asset(sibling)
+        assets[name] = body
+        downsampled[key] = name
+    return assets, downsampled
+
+
+def apply_photo_evidence(entry, row, revision, proof, review, *, downsampled_manifest=None):
     if revision != review['revision'] or dict(row[2] or {}) != review['files']:
         raise ValueError('Photo evidence model files changed; recheck the scene')
     result = deepcopy(proof)
@@ -150,5 +220,11 @@ def apply_photo_evidence(entry, row, revision, proof, review):
     if (((entry.get('verification') or {}).get('sourceImages') or {}).get('status') == 'not_included'
             and audit['status'] != 'not_included' and not audit.get('photoSource')):
         raise ValueError('Photo evidence conflicts with the publisher RGB exclusion')
+    if 'downsample' in audit:
+        original = audit['downsample']['originalManifestSha256'] + '.manifest.json'
+        if (not downsampled_manifest or proof.get('level') != 'native_layout_checked'
+                or proof.get('viewerUrl') != launch_viewer_url(original)):
+            raise ValueError('Downsampled photos cannot replace another model or verified launch')
+        result['viewerUrl'] = launch_viewer_url(downsampled_manifest)
     result['photoAudit'] = audit
     return result

@@ -198,6 +198,7 @@ export function individualEntry(row: IndividualRecord, source: IndividualSource,
   const tree = (value: string) => `https://huggingface.co/datasets/${encodePath(repo)}/tree/${revision}${value ? `/${encodePath(value)}` : ''}`;
   const file = (value: string) => parent.provider === 'public' ? value : `https://huggingface.co/datasets/${encodePath(repo)}/resolve/${revision}/${encodePath(value)}`;
   const photoSource = proof?.photoAudit?.photoSource;
+  const downsample = proof?.photoAudit?.downsample;
   const photoFile = (value: string) => photoSource
     ? `https://huggingface.co/datasets/${encodePath(photoSource.sourceId.slice(3))}/resolve/${photoSource.revision}/${encodePath(value)}` : file(value);
   const folder = ['colmap', 'cameras', 'camera-scene', 'splat-scene'].includes(kind);
@@ -274,7 +275,7 @@ export function individualEntry(row: IndividualRecord, source: IndividualSource,
       ...(summary.thumbnail ? [{ label: 'Preview attribution', value: `${summary.thumbnail.attribution} · ${summary.thumbnail.license}. ${summary.thumbnail.crop === 'aspect_fit' ? 'Full-frame thumbnail' : 'Center-square crop'} of a ${summary.thumbnail.videoFrame ? 'mapped video frame' : 'checked registered image'}.` },
         { label: 'Preview source', value: summary.thumbnail.sourcePath, ...(summary.thumbnail.sourceArchive ? {} : { url: summary.thumbnail.sourceUrl || file(summary.thumbnail.sourcePath) }) },
         ...(summary.thumbnail.sourceArchive ? [{ label: 'Preview source archive', value: summary.thumbnail.sourceArchive, url: file(summary.thumbnail.sourceArchive) }] : [])] : []),
-      ...(proof?.photoAvailability ? [{ label: proof.videoFrameMapping || proof.videoFrameRouting ? 'Camera imagery' : 'Original photographs', value: proof.photoAvailability === 'complete_export_checked'
+      ...(proof?.photoAvailability ? [{ label: proof.videoFrameMapping || proof.videoFrameRouting || downsample ? 'Camera imagery' : 'Original photographs', value: proof.photoAvailability === 'complete_export_checked'
         ? 'All registered originals checked in a complete export' : proof.photoAvailability === 'not_included'
           ? 'Not included by publisher' : photoLabel(proof.photoAvailability) }] : []),
       ...(proof?.calibrationReview ? [{ label: 'Calibration review', value: proof.calibrationReview.summary },
@@ -307,9 +308,12 @@ export function individualEntry(row: IndividualRecord, source: IndividualSource,
           { label: 'Photo sample browser read', value: proof.photoAudit.samplePixels === 'decoded' ? 'Photograph pixels decoded; other images checked separately.' : 'Photograph bytes readable; pixel decoding deferred by the audit size bound.' }] : []),
         ...(proof.photoAudit.sampleCalibration ? [{ label: 'Photo / camera resolution',
           value: `${proof.photoAudit.sampleWidth} × ${proof.photoAudit.sampleHeight} / ${proof.photoAudit.sampleCalibration.width} × ${proof.photoAudit.sampleCalibration.height} pixels` },
-          { label: 'Photo alignment', value: proof.photoAudit.sampleDimensionsMatch
-            ? 'Sample dimensions match; complete coverage and export checked separately.'
-            : 'Sample dimensions differ. The image-to-camera resolution mapping remains unverified.' }] : []),
+          ...(downsample ? [{ label: 'Publisher photo settings', value: `${downsample.factor}× downsample · ${downsample.metadataPath}`, url: photoFile(downsample.metadataPath) }] : []),
+          { label: 'Photo alignment', value: downsample
+            ? 'The sampled dimensions fit the published scale after rounding. This does not verify image alignment or a full photo export.'
+            : proof.photoAudit.sampleDimensionsMatch
+              ? 'Sample dimensions match; complete coverage and export checked separately.'
+              : 'Sample dimensions differ. The image-to-camera resolution mapping remains unverified.' }] : []),
         ...(proof.photoAudit.archive ? [{ label: 'Separate image archive', value: proof.photoAudit.archive.path, url: file(proof.photoAudit.archive.path) },
           { label: 'Archive photo evidence', value: `${proof.photoAudit.archive.inventoryComplete === false ? 'At least ' : ''}${proof.photoAudit.archive.photos} image member${proof.photoAudit.archive.photos === 1 ? '' : 's'} listed; a registered name matched; browser range read checked. Every image and combined scene loading remain separate checks.` },
           ...(proof.photoAudit.archive.sample ? [{ label: 'Checked archive photograph', value: `${proof.photoAudit.archive.sample.path} → ${proof.photoAudit.archive.sample.registeredName}. Photograph pixels decoded; ${proof.photoAudit.archive.sample.dimensionsMatch ? 'camera dimensions match' : 'camera dimensions differ; calibration or image conversion needs review'}.` }] : [])] : []),

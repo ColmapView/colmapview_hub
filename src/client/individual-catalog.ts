@@ -1,4 +1,4 @@
-import { catalogExtraFilterCount, catalogFilterState } from '../shared/catalog-controls';
+import { catalogActiveFilters, catalogExtraFilterCount, catalogFilterState } from '../shared/catalog-controls';
 import { isCatalogSummary } from '../shared/catalog';
 import { INDIVIDUAL_PAGE_SIZE, savedFilterSummary } from '../shared/individual-catalog';
 import type { IndividualPage, IndividualSelection } from '../shared/individual-catalog';
@@ -34,6 +34,17 @@ if (form && document.querySelector('#catalog-more') && document.querySelector('#
   const end = document.querySelector<HTMLElement>('#catalog-end')!;
   const sentinel = document.querySelector<HTMLElement>('#catalog-sentinel')!;
   const notes = document.querySelector<HTMLDetailsElement>('.catalog-notes');
+  const summaryLine = document.querySelector<HTMLElement>('#catalog-summary-line');
+  const activeFiltersEl = document.querySelector<HTMLElement>('#catalog-active-filters');
+  const autoloadToggle = document.querySelector<HTMLButtonElement>('#catalog-autoload');
+  const footbar = document.querySelector<HTMLElement>('.catalog-footbar');
+  const syncFootbarHeight = () => {
+    if (!footbar) return;
+    document.body.style.setProperty('--catalog-footbar-height', `${Math.ceil(footbar.getBoundingClientRect().height)}px`);
+  };
+  syncFootbarHeight();
+  if (footbar && typeof ResizeObserver !== 'undefined') new ResizeObserver(syncFootbarHeight).observe(footbar);
+  let userPausedAutoLoad = false;
   const fields = [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input[name],select[name]')];
   const fillFields = (values: URLSearchParams) => {
     let missingChoice = false;
@@ -198,6 +209,7 @@ if (form && document.querySelector('#catalog-more') && document.querySelector('#
     count.textContent = total ? total.toLocaleString() : 'No matches';
     count.setAttribute('aria-label', description);
     count.title = description;
+    if (summaryLine) summaryLine.textContent = description;
     committedCount = count.textContent;
     pageLabel.textContent = `${loaded.toLocaleString()} loaded`;
     previous.hidden = firstPage === 1;
@@ -213,6 +225,34 @@ if (form && document.querySelector('#catalog-more') && document.querySelector('#
     savedFilters.hidden = !savedFilters.textContent;
     const labels = Object.fromEntries(fields.filter((field): field is HTMLSelectElement => field instanceof HTMLSelectElement)
       .map(field => [field.name, field.selectedOptions[0]?.textContent || field.value]));
+    if (activeFiltersEl) {
+      const items = catalogActiveFilters(committed, labels);
+      activeFiltersEl.hidden = items.length === 0;
+      const chips: HTMLElement[] = items.map(({ field, label, valueLabel }) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'filter-chip';
+        chip.dataset.removeFilter = field;
+        chip.setAttribute('aria-label', `Remove filter ${label}: ${valueLabel}`);
+        const text = document.createElement('span');
+        text.textContent = `${label}: ${valueLabel}`;
+        const cross = document.createElement('span');
+        cross.className = 'filter-chip-close';
+        cross.setAttribute('aria-hidden', 'true');
+        cross.textContent = '×';
+        chip.append(text, cross);
+        return chip;
+      });
+      if (items.length >= 2) {
+        const clearAll = document.createElement('button');
+        clearAll.type = 'button';
+        clearAll.className = 'filter-chip filter-chip-clear';
+        clearAll.dataset.clearAllFilters = '';
+        clearAll.textContent = 'Clear all';
+        chips.push(clearAll);
+      }
+      activeFiltersEl.replaceChildren(...chips);
+    }
     const active = catalogFilterState(committed, labels);
     const advanced = form.querySelector('.catalog-advanced')!;
     advanced.toggleAttribute('data-active', active.count > 0);
@@ -295,6 +335,7 @@ if (form && document.querySelector('#catalog-more') && document.querySelector('#
     count.textContent = options.append ? 'Loading…' : 'Searching…';
     count.title = count.textContent;
     count.setAttribute('aria-label', count.title);
+    if (summaryLine) summaryLine.textContent = options.append ? 'Loading more scenes…' : 'Searching…';
     results.setAttribute('aria-busy', 'true');
     results.toggleAttribute('data-searching', !options.append);
     let failure = options.append ? 'Could not load more scenes. Try again.' : 'Dataset search is unavailable. Use Search to retry.';
@@ -459,10 +500,42 @@ if (form && document.querySelector('#catalog-more') && document.querySelector('#
     void load(values, { append: true, focus });
   };
   const continueAutomatic = () => {
-    if (!nearEnd || automaticPaused || document.hidden || notes?.open) return;
+    if (userPausedAutoLoad || !nearEnd || automaticPaused || document.hidden || notes?.open) return;
     const bounds = sentinel.getBoundingClientRect();
     if (bounds.top <= innerHeight + 600 && bounds.bottom >= -600) appendMore();
   };
+  autoloadToggle?.addEventListener('click', () => {
+    userPausedAutoLoad = !userPausedAutoLoad;
+    autoloadToggle.setAttribute('aria-pressed', String(userPausedAutoLoad));
+    const label = userPausedAutoLoad ? 'Resume auto-load' : 'Pause auto-load';
+    autoloadToggle.setAttribute('aria-label', label);
+    autoloadToggle.title = userPausedAutoLoad ? 'Resume automatic loading while scrolling' : 'Pause automatic loading while scrolling';
+    const pauseIcon = autoloadToggle.querySelector<HTMLElement>('[data-autoload-icon="pause"]');
+    const resumeIcon = autoloadToggle.querySelector<HTMLElement>('[data-autoload-icon="resume"]');
+    const text = autoloadToggle.querySelector<HTMLElement>('[data-autoload-label]');
+    if (pauseIcon) pauseIcon.hidden = userPausedAutoLoad;
+    if (resumeIcon) resumeIcon.hidden = !userPausedAutoLoad;
+    if (text) text.textContent = userPausedAutoLoad ? 'Resume' : 'Pause';
+    if (userPausedAutoLoad) feedback('Automatic loading paused. Use Load more to fetch additional scenes.');
+    else { feedback(''); continueAutomatic(); }
+  });
+  activeFiltersEl?.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('[data-clear-all-filters]')) {
+      for (const field of fields) if (field.name !== 'viewerHost') setCatalogFieldValue(field, '');
+      form.querySelector<HTMLInputElement>('input[name="q"]')?.focus({ preventScroll: true });
+      search('push');
+      return;
+    }
+    const chip = event.target.closest<HTMLButtonElement>('[data-remove-filter]');
+    const name = chip?.dataset.removeFilter;
+    if (!name) return;
+    const targetField = fields.find(field => field.name === name);
+    if (targetField) setCatalogFieldValue(targetField, '');
+    const remaining = [...activeFiltersEl.querySelectorAll<HTMLButtonElement>('[data-remove-filter]')].filter(item => item !== chip);
+    search('push');
+    (remaining[0] || form.querySelector<HTMLInputElement>('input[name="q"]'))?.focus({ preventScroll: true });
+  });
   more.addEventListener('click', event => {
     if (notes) notes.open = false;
     automaticPaused = false; appendMore(event.detail === 0);

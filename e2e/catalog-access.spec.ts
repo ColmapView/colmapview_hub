@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
 
+test('Truck opens with the published half-size photos and keeps the original model-only link', async ({ request }) => {
+  const opened = await request.get('/hub/open/data-27c3b2f0f3a7c09d80de7c8c', { maxRedirects: 0 });
+  expect(opened.status()).toBe(302);
+  const target = new URL(opened.headers().location).searchParams.get('url')!;
+  const current = await (await request.get(new URL(target).pathname)).json();
+  const original = await (await request.get('/hub/datasets/individual/manifests/50068599a57a8240b1b6ed2bdaedd1e48a3078f012f8e42cc9b031df558f0246.manifest.json')).json();
+  expect(original.skipImages).toBe(true);
+  expect(current.files).toEqual(original.files);
+  expect(current.skipImages).not.toBe(true);
+  expect(current.imagesPath).toBe(new URL('../images_2/', original.files.images).href);
+});
+
 test('StandardSowbelly serves the matching photo/model pair while retaining points and Gaussians', async ({ page }) => {
   const opened = await page.request.get('/hub/open/data-7e77fe0f4355b9f36e463c8c', { maxRedirects: 0 });
   expect(opened.status()).toBe(302);

@@ -35,17 +35,20 @@ export function hubLocation(env: Env): HubLocation {
 export const policyLinks = (host?: ViewerHost) => ([['About', 'about.html'], ['Privacy', 'privacy.html'], ['Terms', 'terms.html']] as const)
   .map(([label, path]) => `<a href="${viewerHome(host)}${path}" target="_blank" rel="noopener noreferrer">${label}</a>`).join('');
 
-const themeControl = () => [
-  '<button type="button" class="button icon-button hub-theme" id="hub-theme" aria-label="Appearance: Dark. Switch to Light." title="Appearance: Dark. Switch to Light." data-theme="dark" disabled>',
+const themeControl = (labeled = false) => [
+  `<button type="button" class="button icon-button hub-theme${labeled ? ' labeled-control' : ''}" id="hub-theme" aria-label="Appearance: Dark. Switch to Light." title="Appearance: Dark. Switch to Light." data-theme="dark" disabled>`,
   ...(['dark', 'light', 'system'] as const).map(theme => `<span data-theme-icon="${theme}"${theme === 'dark' ? '' : ' hidden'}>${icon(theme)}</span>`),
+  labeled ? '<span class="control-label" data-theme-label aria-hidden="true">Dark</span>' : '',
   '</button>',
 ].join('');
 
-const viewerControl = (host?: ViewerHost) => `<a class="button icon-button" href="${viewerHome(host)}" aria-label="Open viewer" title="Open viewer">${icon('viewer')}</a>`;
+const viewerControl = (host?: ViewerHost, labeled = false) => `<a class="button icon-button${labeled ? ' labeled-control' : ''}" href="${viewerHome(host)}" aria-label="Open viewer" title="Open viewer">${icon('viewer')}${labeled ? '<span class="control-label" aria-hidden="true">Open viewer</span>' : ''}</a>`;
+
+const analyticsFootbarControl = () => `<button type="button" class="button icon-button labeled-control" data-analytics-trigger aria-controls="analytics-choice" aria-expanded="false" aria-label="Privacy and analytics settings" title="Privacy and analytics settings" hidden><span class="control-label" aria-hidden="true">Privacy</span></button>`;
 
 const header = (path: string, filters?: string, host?: ViewerHost, frontend?: HubFrontend) => [
   `<header class="site-header${filters ? ' catalog-toolbar' : ''}">`,
-  `<a class="brand" href="${escapeHtml(hubViewerLink(path + '/', host))}" target="_blank" rel="noopener noreferrer" aria-label="Spatial Hub"><img class="brand-logo" src="${hubAssetUrl(path + '/opsiclear-logo.png', frontend)}" width="22" height="22" alt=""><span class="brand-title"><span class="brand-name">Spatial</span> <span class="brand-section">Hub</span></span></a>`,
+  `<a class="brand" href="${escapeHtml(hubViewerLink(path + '/', host))}" target="_blank" rel="noopener noreferrer" aria-label="Spatial Hub"><img class="brand-logo" src="${hubAssetUrl(path + '/opsiclear-logo.png', frontend)}" width="22" height="22" alt=""><span class="brand-title"><span class="brand-name">Spatial</span> <span class="brand-section">Hub</span></span><span class="brand-external" aria-hidden="true">${icon('external')}</span></a>`,
   ...(filters ? [filters] : [
   '<nav class="site-nav" aria-label="Main navigation">',
   `<a class="button icon-button" href="${escapeHtml(hubViewerLink(path + '/', host))}" aria-label="Datasets" title="Datasets">${icon('datasets')}</a>`,
@@ -106,7 +109,7 @@ export function page(location: HubLocation, title: string, body: string, metadat
     ...(location.frontend || location.clientRendered ? ['<noscript><p role="status">Enable JavaScript to browse and search datasets. The viewer and policy links remain available.</p></noscript>'] : []),
     body, '</div></main>',
     footer(publicCatalog, location.viewerHost),
-    catalog ? `<section class="catalog-footbar" aria-label="Catalog status">${catalog.status}${viewerControl(location.viewerHost)}${themeControl()}</section>` : '',
+    catalog ? `<section class="catalog-footbar" aria-label="Catalog status">${catalog.status}${publicCatalog ? analyticsFootbarControl() : ''}${viewerControl(location.viewerHost, true)}${themeControl(true)}</section>` : '',
     '</body></html>',
   ].join('');
 }

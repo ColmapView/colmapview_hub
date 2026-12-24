@@ -93,6 +93,23 @@ test('calibration and resolution reviews stay visible without replacing verified
   assert.doesNotMatch(html, /All registered originals checked/);
 });
 
+test('publisher downsampling explains rounded sample dimensions without certifying alignment or export', () => {
+  const proof = nativePhotoProof('sample_checked');
+  proof.photoAudit = { status: 'sample_checked', checkedAt: '2026-12-15', listingComplete: true, policy: 'exact_registered_sample',
+    summary: 'Registered names matched.', sceneRoot: 'scene0/images_2', policyNote: '', samplePath: 'scene0/images_2/a.jpg',
+    nameCheck: { registered: 2, matched: 2, missing: 0, ambiguous: 0 }, sampleBrowserRead: true, samplePixels: 'decoded',
+    sampleWidth: 979, sampleHeight: 543, sampleDimensionsMatch: false, sampleCalibration: { width: 1958, height: 1085, sha256: 'a'.repeat(64) },
+    downsample: { factor: 2, metadataPath: 'scene0/nb-info.json', metadataSha256: 'b'.repeat(64), registeredNamesSha256: 'c'.repeat(64),
+      orientation: 1, originalManifestSha256: 'd'.repeat(64) } };
+  const html = render.catalogEntryPage(render.individualEntry(row(0, { 7: proof }), source, parent));
+  assert.match(html, /Photo sample checked/);
+  assert.match(html, /979 × 543 \/ 1958 × 1085 pixels/);
+  assert.match(html, /2× downsample/);
+  assert.match(html, /owner\/dataset\/resolve\/abc\/scene0\/nb-info\.json/);
+  assert.match(html, /does not verify image alignment or a full photo export/);
+  assert.doesNotMatch(html, /Sample dimensions match|resolution mapping remains unverified|All registered originals checked/);
+});
+
 test('a reviewed source pair changes only the launch and rejects stale native bindings', () => {
   const manifest = hash => `https://colmapview.opsiclear.com/hub/datasets/individual/manifests/${hash.repeat(64)}.manifest.json`;
   const viewer = url => 'https://colmapview.opsiclear.com/?url=' + encodeURIComponent(url);

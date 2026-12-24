@@ -30,15 +30,20 @@ export function catalogCardHtml(entry: CatalogSummary, host?: ViewerHost, fronte
     ...(entry.availableData ? [['Available data', sceneDataText(entry.availableData)]] : []),
   ];
   const checks = [['Scene path', entry.title], ['Evidence', entry.statusLabel], ['Delivery', deliveryLabel(entry.delivery)]];
+  const disambiguator = [
+    entry.dataset?.label ? `<span>${escape(entry.dataset.label)}</span>` : '',
+    share ? `<code class="mono-id">${escape(share)}</code>` : '',
+  ].filter(Boolean).join('<span aria-hidden="true"> · </span>');
   return `<article class="card dataset-card" data-dataset-card data-entry-id="${escape(entry.id)}">`
     + '<div class="dataset-card-preview">' + (preview || scenePlaceholderHtml(entry))
     + (entry.access === 'gated' ? '<p class="dataset-review">Gated · HF login required</p>' : '')
     + (entry.statusLabel === 'Feature links need review' || entry.statusLabel === 'Calibration needs review'
       ? `<p class="dataset-review">${escape(entry.statusLabel)}</p>` : '')
-    + `<button type="button" class="dataset-info icon-button" aria-label="${escape(`Metadata for ${entry.title}`)}" title="Dataset information" aria-haspopup="dialog" aria-controls="${metadataId}" aria-expanded="false">${icon('info')}</button>`
+    + `<button type="button" class="dataset-info icon-button" aria-label="${escape(`Metadata for ${entry.title}`)}" title="Dataset information" aria-haspopup="dialog" aria-controls="${metadataId}" aria-expanded="false">${icon('info')}<span class="dataset-info-label" aria-hidden="true">Metadata</span></button>`
     + '</div>'
     + '<div class="dataset-card-body">'
     + `<h2><a class="dataset-open" href="${escape(launchUrl)}" title="${escape(title)}" aria-label="${escape(`${action}: ${title}`)}">${escape(title)}</a></h2>`
+    + `<p class="dataset-card-subtitle">${disambiguator}<span class="dataset-open-cue" aria-hidden="true">${canOpen ? 'Open 3D ↗' : 'Details'}</span></p>`
     + '<div class="dataset-card-tags">' + sceneContentsHtml(entry.availableData)
     + (entry.videoCapture ? `<span class="dataset-tag" data-tag="video">${escape(VIDEO_CAPTURE_LABELS[entry.videoCapture])}</span>` : '')
     + `<span class="dataset-tag" data-license-category="${category}" aria-label="License: ${escape(entry.license)}">${escape(licenseTagLabel(entry.license, category))}</span></div>`
