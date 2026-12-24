@@ -64,10 +64,11 @@ if __name__ == '__main__':
     from pathlib import Path
     parser = argparse.ArgumentParser(description='Export the dated, offline component audit snapshot.')
     parser.add_argument('--report', type=Path, default=Path('data/scene-component-audit.json.gz'))
-    parser.add_argument('--output', type=Path, default=Path('public/hub/datasets/individual/component-audit.csv'))
+    parser.add_argument('--output', type=Path, default=Path('.tmp/audits/component-audit.csv'))
     args = parser.parse_args()
     report = json.loads(gzip.decompress(args.report.read_bytes()))
     if report.get('schemaVersion') != 1 or not report.get('checkedAt'):
         raise ValueError('Invalid component audit snapshot')
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     write_audit_csv(report, args.output)
     args.output.with_suffix('.json.gz').write_bytes(args.report.read_bytes())

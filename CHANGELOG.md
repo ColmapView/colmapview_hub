@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.21.1 — 2026-12-24
+
+- Reduce Workers Static Assets from 14,227 files (158.2 MiB) to 10,690 uploaded files (125.6 MiB): move `component-audit.*` out of `public/` to `.tmp/audits/`, shard `tokens/*.json` on 2 hex nibbles (256 files instead of 2,647), reduce prepared discovery `orders/` to 64 buckets (192 files instead of 768) with legacy seed folding, and exclude production-unused `summaries/*.jsonl` via `public/.assetsignore`.
+- Disable Wrangler debug log file thrashing (`WRANGLER_WRITE_LOGS=false`) and prefer IPv4-first DNS in `scripts/deploy/deploy.mjs`.
+
 ## 0.21.0 — 2026-12-24
 
 - Add removable active filter chips, a pause/resume auto-load toggle, card collection/share subtitles with Open 3D cues, labeled Search/Filters/About controls, Metadata labels, and a footbar analytics trigger.

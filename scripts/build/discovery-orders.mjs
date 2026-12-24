@@ -74,16 +74,17 @@ export async function prepareDiscoveryOrders(publicRoot, index, feed, renderer) 
     if (!lstatSync(directory).isDirectory()) throw new Error('Discovery order output must be a regular directory');
     if (directory === orders) continue;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const match = /^[a-f0-9]{2}(?:-(\d+))?\.json$/.exec(entry.name);
+      const match = /^([a-f0-9]{2})(?:-(\d+))?\.json$/.exec(entry.name);
       if (!match) continue;
       if (!entry.isFile()) throw new Error(`Invalid generated order file: ${entry.name}`);
-      old.push({ path: join(directory, entry.name), part: match[1] });
+      old.push({ path: join(directory, entry.name), bucket: Number.parseInt(match[1], 16), part: match[2] });
     }
   }
   const discovery = discoveryLayout(index.total, publicFiles(publicRoot) - old.length, renderer);
-  for (const { path, part } of old) {
-    if (discovery.schemaVersion === 1 ? part !== undefined
-      : part === undefined || String(Number(part)) !== part || Number(part) >= discovery.shardCount) unlinkSync(path);
+  for (const { path, bucket, part } of old) {
+    if (bucket >= renderer.PREPARED_FEED_BUCKETS
+      || (discovery.schemaVersion === 1 ? part !== undefined
+        : part === undefined || String(Number(part)) !== part || Number(part) >= discovery.shardCount)) unlinkSync(path);
   }
   index.discovery = discovery;
   const candidates = feed.rows.map((_, ordinal) => ordinal);

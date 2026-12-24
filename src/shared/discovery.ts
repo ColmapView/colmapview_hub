@@ -6,12 +6,15 @@ export type FeedMode = typeof FEED_MODES[number];
 export type DiscoveryRow = [tier: number, preview: number, firstSeen: number];
 export interface DiscoveryAsset { schemaVersion: 1; generation: string; rows: DiscoveryRow[] }
 export interface FeedSelection { mode: FeedMode; seed: string }
-export const PREPARED_FEED_BUCKETS = 256;
-export const feedBucket = (seed: string) => seed.slice(0, 2);
+export const PREPARED_FEED_BUCKETS = 64;
+export const feedBucket = (seed: string) =>
+  (Number.parseInt(seed.slice(0, 2), 16) % PREPARED_FEED_BUCKETS).toString(16).padStart(2, '0');
 export const preparedFeedSeed = (bucket: number) => bucket.toString(16).padStart(2, '0') + '00000000000000';
 export function defaultFeedSeed(previous = ''): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
-  if (bytes[0] === Number.parseInt(feedBucket(previous), 16)) bytes[0] = (bytes[0] + 1) % PREPARED_FEED_BUCKETS;
+  if (previous && (bytes[0] % PREPARED_FEED_BUCKETS) === Number.parseInt(feedBucket(previous), 16)) {
+    bytes[0] = (bytes[0] + 1) & 0xff;
+  }
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 export const feedMode = (value: string | null): FeedMode => FEED_MODES.find(mode => mode === value) || 'discover';

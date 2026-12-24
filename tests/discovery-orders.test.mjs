@@ -108,6 +108,16 @@ test('maximum safe page sizes return only the remaining direct or sparse matches
   assert.deepEqual(f.orders(), ['orders/discover/12-0.json', 'orders/discover/12-1.json']);
 });
 
+test('high seeds fold cleanly into the 64 prepared buckets and defaultFeedSeed picks a distinct bucket', () => {
+  assert.equal(render.PREPARED_FEED_BUCKETS, 64);
+  assert.equal(render.feedBucket('ff00000000000000'), '3f');
+  assert.equal(render.feedBucket('4000000000000000'), '00');
+  for (let i = 0; i < 16; i++) {
+    const prev = render.preparedFeedSeed(i * 4);
+    assert.notEqual(render.feedBucket(render.defaultFeedSeed(prev)), render.feedBucket(prev));
+  }
+});
+
 test('the measured 4,559-scene inventory stays compact, with one small order read even at the end', async t => {
   const f = fixture(t, 4559);
   const ordinals = reverse(f.index.total);
@@ -173,7 +183,7 @@ test('a sparse last page scans bounded ranges after intersecting words, facets a
     return bytes.toString('base64');
   };
   for (const [term, step] of [['room', 2], ['survey', 3]]) {
-    const key = `tokens/${sha256(term).slice(0, 3)}.json`;
+    const key = `tokens/${sha256(term).slice(0, 2)}.json`;
     const words = JSON.parse(f.overrides.get(key) ?? '{}');
     f.overrides.set(key, JSON.stringify({ ...words, [term]: multiples(step) }));
   }
@@ -243,7 +253,7 @@ test('invalid partitions and incomplete permutations fail before publication or 
     assert.equal(existsSync(join(f.root, 'orders/discover/12-0.json')), false);
   }
   assert.throws(() => discoveryLayout(span * maxParts + 1, 0, render), /Worker limit/);
-  assert.throws(() => discoveryLayout(span + 1, 19000, render), /public assets/);
+  assert.throws(() => discoveryLayout(span + 1, 19600, render), /public assets/);
   const hashes = Array.from({ length: render.PREPARED_FEED_BUCKETS }, () => [sha256('first'), sha256('second')]);
   const layout = { ...f.index.discovery, sha256: Object.fromEntries(render.FEED_MODES.map(mode => [mode, hashes])) };
   for (const patch of [{ schemaVersion: 1 }, { prepared: false }, { shardSize: 0 }, { shardSize: span - 1 },
@@ -261,14 +271,15 @@ test('a cached projection dropping below the threshold replaces all old orders a
   const f = fixture(t, 12);
   f.index.discovery = discoveryLayout(span + 1, 0, render);
   const dir = join(f.root, 'orders/discover');
-  for (const name of ['12.json', '12-0.json', '12-1.json', 'keep.json']) writeFileSync(join(dir, name), 'stale');
+  for (const name of ['12.json', '12-0.json', '12-1.json', 'ff.json', 'keep.json']) writeFileSync(join(dir, name), 'stale');
   const feed = { schemaVersion: 1, generation: f.index.generation, rows: Array.from({ length: f.index.total }, () => [1, 0, 0]) };
   const files = await prepareDiscoveryOrders(f.flat, f.index, feed, render);
-  assert.equal(files, 768);
+  assert.equal(files, render.FEED_MODES.length * render.PREPARED_FEED_BUCKETS);
   const index = JSON.parse(readFileSync(join(f.root, 'index.json')));
   assert.deepEqual(index.discovery, { schemaVersion: 1, file: 'feed.json', prepared: true });
   assert.equal(existsSync(join(dir, '12-0.json')), false);
   assert.equal(existsSync(join(dir, '12-1.json')), false);
+  assert.equal(existsSync(join(dir, 'ff.json')), false);
   assert.equal(readFileSync(join(dir, 'keep.json'), 'utf8'), 'stale');
   for (const mode of render.FEED_MODES) {
     const order = render.discoveryOrder(feed, f.sources, feed.rows.map((_, i) => i), { mode, seed: render.preparedFeedSeed(bucket) });

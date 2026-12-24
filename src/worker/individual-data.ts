@@ -16,7 +16,7 @@ type Assets = Pick<Fetcher, 'fetch'>;
 /** Only operator-built, fixed same-origin asset keys are read. Submitted data URLs
  * never enter this reader, and the private share-link bucket is not involved. */
 async function individualAssetText(assets: Assets, origin: string, path: string, maxBytes = assetPolicy.maxBytes): Promise<string | null> {
-  if (!/^(?:(?:index|feed)\.json|summaries\/\d+\.jsonl|(?:(?:packs|summaries)\/\d+|orders\/(?:discover|random|new)\/[a-f0-9]{2}(?:-\d+)?|(?:ids|variants)\/[a-f0-9]{2}|tokens\/[a-f0-9]{3}|facets\/[a-f0-9]{16}|sources\/[a-z0-9-]+-[a-f0-9]{12})\.json)$/.test(path)) throw new Error('Invalid built catalog key');
+  if (!/^(?:(?:index|feed)\.json|summaries\/\d+\.jsonl|(?:(?:packs|summaries)\/\d+|orders\/(?:discover|random|new)\/[a-f0-9]{2}(?:-\d+)?|(?:ids|variants)\/[a-f0-9]{2}|tokens\/[a-f0-9]{2}|facets\/[a-f0-9]{16}|sources\/[a-z0-9-]+-[a-f0-9]{12})\.json)$/.test(path)) throw new Error('Invalid built catalog key');
   const bound = Math.min(assetPolicy.maxBytes, maxBytes);
   const response = await assets.fetch(new Request(origin + ROOT + path));
   if (response.status === 404) return null;
@@ -111,7 +111,7 @@ export function individualFilters(input: URLSearchParams): URLSearchParams {
 
 async function tokenShard(token: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return [...new Uint8Array(digest)].slice(0, 2).map(byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 3);
+  return [...new Uint8Array(digest)].slice(0, 1).map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function individualRows<T>(index: IndividualIndex, ordinals: number[], packSize: number,

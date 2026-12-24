@@ -22,7 +22,12 @@ function cleanCommit() {
 }
 
 async function uploadWorker() {
-  const child = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'deploy', '--config', 'wrangler.jsonc'], { stdio: 'inherit' });
+  const env = {
+    ...process.env,
+    WRANGLER_WRITE_LOGS: process.env.WRANGLER_WRITE_LOGS ?? 'false',
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, '--dns-result-order=ipv4first'].filter(Boolean).join(' '),
+  };
+  const child = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'deploy', '--config', 'wrangler.jsonc'], { stdio: 'inherit', env });
   const [status, signal] = await once(child, 'close');
   if (status !== 0) throw new Error(`Wrangler deploy failed (${signal ?? status}).`);
 }

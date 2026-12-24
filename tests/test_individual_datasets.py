@@ -456,7 +456,7 @@ class IndividualDatasetsTests(unittest.TestCase):
             for entry in entries[1:3]:
                 self.assertFalse((output / 'sources' / (entry['id'] + '.json')).exists())
                 token = entry['title']
-                shard = hashlib.sha256(token.encode()).hexdigest()[:3]
+                shard = hashlib.sha256(token.encode()).hexdigest()[:2]
                 path = output / 'tokens' / (shard + '.json')
                 self.assertTrue(not path.exists() or token not in json.loads(path.read_text(encoding='utf8')))
 

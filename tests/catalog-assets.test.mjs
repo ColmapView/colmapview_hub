@@ -44,7 +44,7 @@ test('oversized prepared orders and refreshed source metadata are refused before
 });
 
 test('cached index, feed, packs and lookup shards are bounded without applying the limit to standalone public files', t => {
-  const keys = ['index.json', 'feed.json', 'packs/5.json', 'ids/00.json', 'variants/a1.json', 'tokens/abc.json',
+  const keys = ['index.json', 'feed.json', 'packs/5.json', 'ids/00.json', 'variants/a1.json', 'tokens/ab.json',
     'facets/0123456789abcdef.json', source];
   const unrelated = ['component-audit.csv', 'manifests/scene.manifest.json', 'thumbnails/scene.jpg'];
   const root = fixture(t, [...keys, ...unrelated]);

@@ -735,7 +735,7 @@ def build(root=Path('.')):
         write(f'variants/{shard}.json', mapping)
     token_shards = defaultdict(dict)
     for token, values in postings.items():
-        shard = hashlib.sha256(token.encode()).hexdigest()[:3]
+        shard = hashlib.sha256(token.encode()).hexdigest()[:2]
         token_shards[shard][token] = encoded(values)
     del postings
     for shard, mapping in token_shards.items():
