@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { validateNames } from './catalog/share-names.mjs';
+import { cleanupCatalog, synchronizeCatalog } from './lib/catalog-store.mjs';
 import { applyLocalMigrations, openHubDatabase, workerModules } from './lib/hub-database.mjs';
 import { preparedCatalog } from './lib/catalog-metadata.mjs';
 
@@ -9,7 +10,7 @@ export async function seedLocalHub(state) {
   applyLocalMigrations(state);
   const proxy = await openHubDatabase({ state });
   try {
-    const { hubStorage, entryInsert, WORDLIST_KEY, synchronizeCatalog, cleanupCatalog } = await workerModules(['storage', 'catalog-store']);
+    const { hubStorage, entryInsert, WORDLIST_KEY } = await workerModules(['storage']);
     const database = proxy.database;
     await hubStorage.put(database, WORDLIST_KEY, await readFile('tests/fixtures/dev-wordlists.json', 'utf8'));
     const names = validateNames(JSON.parse(await readFile('data/catalog-share-names.json', 'utf8')));

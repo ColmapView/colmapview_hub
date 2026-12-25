@@ -6,7 +6,7 @@ import { HUB_UI_VERSION } from '../src/shared/ui-version';
 import { datasetSharePath } from '../src/shared/dataset-share';
 import { FEED_MODES, FEED_SHARD_SIZE, PREPARED_FEED_BUCKETS } from '../src/shared/discovery';
 import { INDIVIDUAL_PAGE_SIZE } from '../src/shared/individual-catalog';
-import { synchronizeCatalog } from '../src/worker/catalog-store';
+import { synchronizeCatalog } from '../scripts/lib/catalog-store.mjs';
 
 beforeEach(resetState);
 

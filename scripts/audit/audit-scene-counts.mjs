@@ -1,17 +1,15 @@
 // Offline operator audit. Builds never fetch source data. Only exact, public,
 // revision-pinned native layouts already in the catalog can be read here.
-import { build } from 'esbuild';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { nativeTextCounts } from './native-text-counts.mjs';
+import { loadViewerExports, readViewerRevision } from './viewer-bridge.mjs';
 
 const { values } = parseArgs({ options: {
   'viewer-root': { type: 'string', default: '../colmap-webview' },
@@ -28,20 +26,19 @@ const scratch = resolve(values.scratch);
 const sourceFilter = values.source;
 const apply = Boolean(values.apply);
 const maxBytes = Number(values['max-file-mib']) * 1024 * 1024;
-const viewerCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: viewer, encoding: 'utf8' }).trim();
-if (!/^[a-f0-9]{40}$/.test(viewerCommit) || !Number.isSafeInteger(maxBytes) || maxBytes < 8192) throw new Error('Invalid audit configuration');
-const dirty = execFileSync('git', ['status', '--porcelain', '--', 'src'], { cwd: viewer, encoding: 'utf8' });
-if (dirty.trim()) throw new Error('Audit requires committed viewer parser dependencies');
+if (!Number.isSafeInteger(maxBytes) || maxBytes < 8192) throw new Error('Invalid audit configuration');
+const { viewerCommit } = await readViewerRevision(viewer, { requireClean: true });
 await mkdir(resolve(scratch, 'cache'), { recursive: true });
-const bundle = resolve(scratch, 'native-parsers.mjs');
-await build({
-  stdin: { contents: ['cameras', 'images', 'points3d'].map((file, n) =>
-    `export {${['parseCamerasText', 'parseImagesText', 'parsePoints3DText'][n]}} from ${JSON.stringify(resolve(viewer, 'src/parsers/' + file + '.ts'))};`).join('\n')
-      + `\nexport {parseColmapNumberToken} from ${JSON.stringify(resolve(viewer, 'src/parsers/colmapTextTokens.ts'))};`,
-  resolveDir: viewer, loader: 'ts' },
-  bundle: true, platform: 'node', format: 'esm', outfile: bundle,
+const parsers = await loadViewerExports({
+  viewerRoot: viewer,
+  outfile: resolve(scratch, 'native-parsers.mjs'),
+  exports: {
+    'src/parsers/cameras.ts': ['parseCamerasText'],
+    'src/parsers/images.ts': ['parseImagesText'],
+    'src/parsers/points3d.ts': ['parsePoints3DText'],
+    'src/parsers/colmapTextTokens.ts': ['parseColmapNumberToken'],
+  },
 });
-const parsers = await import(pathToFileURL(bundle).href);
 
 // Confirm batching has exactly the same identity semantics as complete parsing,
 // including empty observation rows, CRLF, duplicate IDs and PhoMo's extension.

@@ -104,7 +104,7 @@ export async function individualRoute(request: Request, env: Env, ctx: Execution
   if (entry || apiEntry) {
     const model = await readIndividual(env.CATALOG_ASSETS, location.origin, index, (entry || apiEntry)![1]);
     if (!model) return fail(404, 'Dataset entry not found.');
-    body = apiEntry ? catalogEntryContent(model, 'github', 'github') : catalogEntryPage(model, true, location.viewerHost);
+    body = apiEntry ? catalogEntryContent(model, 'github', 'github') : catalogEntryPage(model, true, location.viewerHost, location);
   } else {
     const result = await searchIndividuals(env.CATALOG_ASSETS, location.origin, index, filters, env.HUB_DB);
     body = JSON.stringify({ ...result, ...(index.unit ? { unit: index.unit } : {}), dataset: individualSelection(index.sources, filters.get('dataset') || '') });

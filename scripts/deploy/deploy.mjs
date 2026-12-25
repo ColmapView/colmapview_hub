@@ -9,7 +9,8 @@ import { parseArgs } from 'node:util';
 import assetPolicy from '../../src/shared/individual-assets.json' with { type: 'json' };
 import { preparedCatalog } from '../lib/catalog-metadata.mjs';
 import { HUB_ORIGIN, validateFrontendManifest } from '../lib/github-frontend.mjs';
-import { openHubDatabase, workerModules } from '../lib/hub-database.mjs';
+import { cleanupCatalog, protectCatalog, synchronizeCatalog } from '../lib/catalog-store.mjs';
+import { openHubDatabase } from '../lib/hub-database.mjs';
 import { preparePromotionBackup } from '../operations/backup.mjs';
 import { checkHub as monitorHub } from '../operations/monitor.mjs';
 import { lockWorktree, withDeploymentLock } from './locks.mjs';
@@ -88,7 +89,6 @@ export async function deploy({ bootstrap = false, worktree = '.', databases, rea
         console.log(`Retained ${retained.files} verified live frontend files (${retained.bytes} bytes).`);
       }
       const live = bootstrap ? null : await liveGeneration(fetcher);
-      const { synchronizeCatalog, protectCatalog, cleanupCatalog } = await workerModules(['catalog-store']);
       await assertOwner();
       const target = await prepare(database, worktree, synchronizeCatalog);
       assert.equal(readSource(), source, 'Hub commit changed before upload.');

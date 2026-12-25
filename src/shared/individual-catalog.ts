@@ -15,6 +15,8 @@ import { isArchiveRoutingEvidence, type ArchiveRoutingEvidence } from './archive
 import type { FeedSelection, PartitionedDiscovery } from './discovery';
 import { CATALOG_SHARE_NAME } from './dataset-share';
 import { VIDEO_CAPTURE_LABELS } from './video-capture';
+import catalogConstants from './catalog-constants.json';
+import { isHexHash, isSafeCount } from './evidence-validation';
 import { isGaussianRoutingEvidence, type GaussianRoutingEvidence } from './gaussian-routing';
 import { isSourcePairRepair, type SourcePairRepairEvidence } from './source-pair-repairs';
 
@@ -95,11 +97,38 @@ export function individualDatasetOptions(sources: IndividualSource[], selected: 
   return [...options].sort(([, a], [, b]) => a.label.localeCompare(b.label, 'en')).map(([value, option]) => ({ value, label: `${option.label} (${option.count.toLocaleString('en-US')})` }));
 }
 export const INDIVIDUAL_PAGE_SIZE = 24;
-export const individualKind = (kind: string, format = '') => kind === 'ply' && format === 'Gaussian PLY' ? 'Gaussian splat' : ({ colmap: 'COLMAP reconstruction', cameras: 'Cameras and poses', ply: 'PLY model',
-  spz: 'Gaussian splat', sog: 'Gaussian splat', splat: 'Gaussian splat', ksplat: 'Gaussian splat', 'splat-scene': 'Gaussian scene',
-  'camera-metadata': 'Camera metadata', 'camera-scene': 'Camera dataset', scene: 'Public scene' })[kind] || '3D geometry';
+
+export function isIndividualIndexHeader(
+  value: unknown,
+  options: { requireHexGeneration?: boolean; requirePackSize?: boolean } = {},
+): value is IndividualIndex {
+  const { requireHexGeneration = true, requirePackSize = false } = options;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const index = value as IndividualIndex;
+  const generationOk = requireHexGeneration
+    ? isHexHash(index.generation)
+    : typeof index.generation === 'string' && index.generation.length > 0;
+  const packSizeOk = requirePackSize
+    ? isSafeCount(index.packSize, 1) && index.packSize <= 2048
+    : index.packSize === undefined || (isSafeCount(index.packSize, 1) && index.packSize <= 2048);
+  return index.schemaVersion === 1
+    && generationOk
+    && isSafeCount(index.total, 1) && index.total <= 10_000_000
+    && packSizeOk
+    && (index.groupedVariants === undefined || (isSafeCount(index.groupedVariants, 0) && index.groupedVariants <= 10_000_000))
+    && Array.isArray(index.sources) && index.sources.length <= 10_000
+    && (!requireHexGeneration || index.sources.every(source => Boolean(source) && typeof source.id === 'string'
+      && typeof source.label === 'string' && typeof source.title === 'string' && isSafeCount(source.count, 0)))
+    && (!index.summaries || (index.summaries.schemaVersion === 1
+      && isSafeCount(index.summaries.packSize, 1) && index.summaries.packSize <= INDIVIDUAL_PAGE_SIZE
+      && (index.summaries.format === undefined || index.summaries.format === 'jsonl')));
+}
+
+const KIND_LABELS: Readonly<Record<string, string>> = catalogConstants.kindLabels;
+export const individualKind = (kind: string, format = '') =>
+  kind === 'ply' && format === 'Gaussian PLY' ? 'Gaussian splat' : KIND_LABELS[kind] || catalogConstants.defaultKindLabel;
 export const individualTokens = (text: string) => [...new Set(text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])];
-const failedDelivery = new Set(['gated', 'access_denied', 'not_found', 'browser_request_failed', 'range_unverified', 'rate_limited', 'http_error']);
+const failedDelivery = new Set<string>(catalogConstants.failedDelivery);
 
 function hasCheckedSceneManifest(proof: IndividualProof | null | undefined): proof is IndividualProof & { sceneManifest: SceneManifestEvidence } {
   if (proof?.gaussianRouting) proof = { ...proof, viewerUrl: proof.gaussianRouting.baseViewerUrl };

@@ -2,7 +2,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { build } from 'esbuild';
+import { loadViewerExports } from './viewer-bridge.mjs';
 
 export const manifestHash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -19,12 +19,14 @@ export function providerRetryDelay(headers, now = Date.now()) {
 }
 
 export async function viewerManifestSchemas(viewerRoot) {
-  const result = await build({ stdin: { contents: [
-    `export { ColmapManifestSchema } from ${JSON.stringify(resolve(viewerRoot, 'src/types/manifest.ts'))};`,
-    `export { CameraDatasetManifestSchema } from ${JSON.stringify(resolve(viewerRoot, 'src/types/cameraDatasetManifest.ts'))};`,
-    `export { SPLAT_AUTO_LOAD_MAX_BYTES } from ${JSON.stringify(resolve(viewerRoot, 'src/splat/loadingPolicy.ts'))};`,
-  ].join('\n'), resolveDir: viewerRoot, loader: 'ts' }, bundle: true, write: false, platform: 'node', format: 'esm' });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString('base64')}`);
+  return loadViewerExports({
+    viewerRoot,
+    exports: {
+      'src/types/manifest.ts': ['ColmapManifestSchema'],
+      'src/types/cameraDatasetManifest.ts': ['CameraDatasetManifestSchema'],
+      'src/splat/loadingPolicy.ts': ['SPLAT_AUTO_LOAD_MAX_BYTES'],
+    },
+  });
 }
 
 export function manifestLaunchUrl(viewerUrl) {

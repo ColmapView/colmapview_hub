@@ -47,7 +47,7 @@ for (const entry of snapshot.entries) {
   for (const fact of [...entry.facts, ...entry.audits.flatMap(audit => audit.facts)]) if (fact.url) publicUrl(fact.url);
 }
 const renderer = await catalogRenderer();
-const { catalogAuditPage, catalogSummary, canOpenIndividual, individualSummary, isCatalogSummary, decodePostings } = renderer;
+const { catalogAuditPage, catalogSummary, canOpenIndividual, individualIndexPage, individualSummary, isCatalogSummary, decodePostings } = renderer;
 let checkedScenes = 0;
 const summaries = [];
 const observed = { kind: {}, status: {}, delivery: {}, photos: {}, data: {}, viewer: {} };
@@ -139,3 +139,15 @@ console.log(`Built metadata for ${snapshot.entries.length} source collections an
 const feed = await json(resolve(individualRoot, 'feed.json'));
 const files = await prepareDiscoveryOrders(resolve('public'), sceneIndex, feed, renderer);
 console.log(`Prepared ${renderer.FEED_MODES.length * renderer.PREPARED_FEED_BUCKETS} discovery orders in ${files} files and ${Math.ceil(summaries.length / summaryPackSize)} small card packs.`);
+// The backend homepage uses the same asynchronous gallery. Render its filters
+// once at build time, rather than spending the free-tier CPU budget on each visit.
+const builtIndex = await json(resolve(individualRoot, 'index.json'));
+const emptyPage = { generation: builtIndex.generation, entries: [], total: 0, page: 1, pages: 1 };
+await mkdir('public/hub/assets', { recursive: true });
+for (const viewerHost of [undefined, 'github']) {
+  const home = { origin: 'https://colmapview.opsiclear.com', path: '/hub', base: 'https://colmapview.opsiclear.com/hub',
+    local: false, clientRendered: true, viewerHost };
+  const query = new URLSearchParams(viewerHost ? 'viewerHost=github' : '');
+  const html = individualIndexPage(home, builtIndex, emptyPage, query);
+  await writeFile(`public/hub/assets/catalog-home${viewerHost ? '-github' : ''}.html`, html);
+}

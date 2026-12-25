@@ -1,0 +1,32 @@
+{
+  "kindLabels": {
+    "colmap": "COLMAP reconstruction",
+    "cameras": "Cameras and poses",
+    "ply": "PLY model",
+    "spz": "Gaussian splat",
+    "sog": "Gaussian splat",
+    "splat": "Gaussian splat",
+    "ksplat": "Gaussian splat",
+    "camera-metadata": "Camera metadata",
+    "camera-scene": "Camera dataset",
+    "splat-scene": "Gaussian scene",
+    "scene": "Public scene"
+  },
+  "defaultKindLabel": "3D geometry",
+  "dataIdRegex": "^data-[a-f0-9]{24}$",
+  "shareNameRegex": "^[A-Z][a-z]{2,13}[A-Z][a-z]{2,13}$",
+  "failedDelivery": [
+    "gated",
+    "access_denied",
+    "not_found",
+    "browser_request_failed",
+    "range_unverified",
+    "rate_limited",
+    "http_error"
+  ],
+  "accessRestriction": {
+    "hfPrefix": "hf:",
+    "gatedAccess": "gated",
+    "accessRequiredStatus": "access_required"
+  }
+}

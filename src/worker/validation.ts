@@ -1,5 +1,6 @@
-import { LOOPBACK_HOSTS, MAX_PREVIEW_BYTES, MAX_REQUEST_BYTES, PREVIEW_HEIGHT, PREVIEW_WIDTH, SECRET_PATTERN, VIEWER_ORIGINS } from '../shared/model';
+import { hasControlCharacters, LOOPBACK_HOSTS, MAX_PREVIEW_BYTES, MAX_REQUEST_BYTES, PREVIEW_HEIGHT, PREVIEW_WIDTH, SECRET_PATTERN, VIEWER_ORIGINS } from '../shared/model';
 import type { AssetSummary, CreateLinkInput, LicenseInfo, LinkMetadata } from '../shared/model';
+import { readBoundedStream } from './http';
 
 export class InputError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -25,13 +26,11 @@ export function parseAssetSummary(value: unknown): AssetSummary {
     images: count(value.images), masks: count(value.masks), splats: count(value.splats), viewerSettings: value.viewerSettings, preview: value.preview };
 }
 
-const hasControls = (value: string) => [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-
 function text(value: unknown, name: string, max: number, optional = false): string {
   if (optional && (value === undefined || value === '')) return '';
   if (typeof value !== 'string') throw new InputError(`${name} is required.`);
   const normalized = value.trim().replace(/\s+/g, ' ');
-  if ((!optional && !normalized) || normalized.length > max || hasControls(normalized)) {
+  if ((!optional && !normalized) || normalized.length > max || hasControlCharacters(normalized)) {
     throw new InputError(`${name} is invalid or too long.`);
   }
   return normalized;
@@ -67,7 +66,7 @@ function rejectCredentials(url: URL, message = 'Use a viewer link without access
 }
 
 function viewerUrl(value: unknown, allowLoopback: boolean): string {
-  if (typeof value !== 'string' || value.length > 32768 || /\s/.test(value) || hasControls(value)) throw new InputError('Enter a valid ColmapView link.');
+  if (typeof value !== 'string' || value.length > 32768 || /\s/.test(value) || hasControlCharacters(value)) throw new InputError('Enter a valid ColmapView link.');
   let url: URL;
   try { url = new URL(value); } catch { throw new InputError('Enter a valid ColmapView link.'); }
   // Normalizing percent-encodes characters such as '€' (one becomes nine); bounding the stored form keeps records under MAX_RECORD_BYTES.
@@ -184,22 +183,10 @@ export async function readBoundedJson(request: Request): Promise<unknown> {
   if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new InputError('Use JSON for link requests.', 415);
   if (request.headers.get('Content-Encoding')) throw new InputError('Encoded requests are not supported.', 415);
   if (Number(request.headers.get('Content-Length')) > MAX_REQUEST_BYTES) throw new InputError('Link request is too large.', 413);
-  const reader = request.body?.getReader();
-  if (!reader) throw new InputError('Link request is empty.');
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > MAX_REQUEST_BYTES) { await reader.cancel(); throw new InputError('Link request is too large.', 413); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await readBoundedStream(request.body, MAX_REQUEST_BYTES, {
+    onEmpty: () => new InputError('Link request is empty.'),
+    onExceed: () => new InputError('Link request is too large.', 413),
+  });
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)); }
   catch { throw new InputError('Link request is not valid JSON.'); }
 }

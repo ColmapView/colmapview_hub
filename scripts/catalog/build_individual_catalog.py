@@ -34,17 +34,58 @@ from .scene_discovery import HISTORY, load_history, discovery_row
 # A normal results page must not parse thousands of unrelated scene records.
 # Keeping packs at page size also bounds filtered searches spanning many packs.
 PACK_SIZE = 24
-MAX_ASSET_BYTES = json.loads((Path(__file__).parents[2] / 'src/shared/individual-assets.json').read_bytes())['maxBytes']
+REPO_ROOT = Path(__file__).parents[2]
+CATALOG_CONSTANTS = json.loads((REPO_ROOT / 'src/shared/catalog-constants.json').read_bytes())
+MAX_ASSET_BYTES = json.loads((REPO_ROOT / 'src/shared/individual-assets.json').read_bytes())['maxBytes']
 FORMATS = {'colmap': 'COLMAP', 'cameras': 'COLMAP cameras and poses', 'ply': 'PLY (header unchecked)',
            'spz': 'SPZ (header unchecked)', 'sog': 'SOG (header unchecked)', 'splat': 'SPLAT (header unchecked)',
            'ksplat': 'KSPLAT (header unchecked)', 'splat-scene': 'Gaussian components (headers unchecked)', 'camera-metadata': 'Camera metadata',
            'camera-scene': 'Camera metadata and scene assets'}
-AUDIT_FORMATS = {'colmap': 'COLMAP', 'point_cloud_ply': 'XYZ point-cloud PLY', 'gaussian_ply': 'Gaussian PLY',
-                 'spz': 'SPZ', 'spz_v4': 'SPZ version 4', 'sog': 'SOG', 'zstd_wrapped_splat': 'Zstandard-compressed splat'}
-KIND_LABELS = {'colmap': 'COLMAP reconstruction', 'cameras': 'Cameras and poses', 'ply': 'PLY model',
-               'spz': 'Gaussian splat', 'sog': 'Gaussian splat', 'splat': 'Gaussian splat', 'ksplat': 'Gaussian splat',
-               'camera-metadata': 'Camera metadata', 'camera-scene': 'Camera dataset', 'splat-scene': 'Gaussian scene', 'scene': 'Public scene'}
-FAILED_DELIVERY = {'gated', 'access_denied', 'not_found', 'browser_request_failed', 'range_unverified', 'rate_limited', 'http_error'}
+KIND_LABELS = CATALOG_CONSTANTS['kindLabels']
+DEFAULT_KIND_LABEL = CATALOG_CONSTANTS['defaultKindLabel']
+DATA_ID_REGEX = CATALOG_CONSTANTS['dataIdRegex']
+SHARE_NAME_REGEX = CATALOG_CONSTANTS['shareNameRegex']
+FAILED_DELIVERY = set(CATALOG_CONSTANTS['failedDelivery'])
+ACCESS_RESTRICTION = CATALOG_CONSTANTS['accessRestriction']
+
+
+def compute_generation(root=Path('.')):
+    """Deterministically hash builder/shared code and data inputs without a manual file list."""
+    digest = hashlib.sha256()
+
+    def hash_file(label, path):
+        digest.update(label.encode('utf8'))
+        digest.update(b'\0')
+        digest.update(path.read_bytes())
+        digest.update(b'\0')
+
+    code_files = []
+    for rel_dir, extensions in (
+        ('scripts/catalog', {'.py', '.mjs'}),
+        ('scripts/build', {'.mjs'}),
+        ('src/shared', {'.ts', '.json'}),
+    ):
+        directory = REPO_ROOT / rel_dir
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if path.is_file() and not path.is_symlink() and path.suffix in extensions:
+                    code_files.append((f'code:{rel_dir}/{path.name}', path))
+    for label_key, path in sorted(code_files, key=lambda item: item[0]):
+        hash_file(label_key, path)
+
+    data_dir = root / 'data'
+    data_files = []
+    if data_dir.is_dir():
+        for path in data_dir.rglob('*'):
+            if not path.is_file() or path.is_symlink():
+                continue
+            rel_parts = path.relative_to(data_dir).parts
+            if '__pycache__' in rel_parts or path.name.endswith('.tmp') or '.tmp.' in path.name or path.suffix in {'.tmp', '.pyc', '.partial'}:
+                continue
+            data_files.append(('data:' + '/'.join(rel_parts), path))
+    for label_key, path in sorted(data_files, key=lambda item: item[0]):
+        hash_file(label_key, path)
+    return digest.hexdigest()
 
 
 def can_open_scene(entry, row, proof):
@@ -100,15 +141,16 @@ def read(path):
 
 
 def is_access_restricted(entry):
-    """Same policy as catalog-publication.mjs; shared fixtures cover both builds."""
+    """Shared policy with catalog-publication.mjs via src/shared/catalog-constants.json."""
     if entry.get('private') is True:
         return True
-    if (entry.get('gatedPublicListing') is True and entry.get('sourceId', '').startswith('hf:')
-            and (entry.get('access') == 'gated' or entry.get('gated'))):
+    gated_access = ACCESS_RESTRICTION['gatedAccess']
+    if (entry.get('gatedPublicListing') is True and entry.get('sourceId', '').startswith(ACCESS_RESTRICTION['hfPrefix'])
+            and (entry.get('access') == gated_access or entry.get('gated'))):
         return False
     proof = entry.get('verification') or {}
-    return (entry.get('access') == 'gated' or bool(entry.get('gated')) or entry.get('delivery') == 'gated'
-            or proof.get('delivery') == 'gated' or (proof.get('opening') or {}).get('status') == 'access_required')
+    return (entry.get('access') == gated_access or bool(entry.get('gated')) or entry.get('delivery') == gated_access
+            or proof.get('delivery') == gated_access or (proof.get('opening') or {}).get('status') == ACCESS_RESTRICTION['accessRequiredStatus'])
 
 
 def encoded(values):
@@ -157,101 +199,6 @@ def hf_url(entry, revision, path, tree=False):
     return f'https://huggingface.co/datasets/{repo}/{"tree" if tree else "resolve"}/{revision}' + ('/' + urllib.parse.quote(path, safe='/') if path else '')
 
 
-def item_evidence(entry, row, revision, result):
-    """Proof follows the exact sampled path; it is never copied to siblings."""
-    kind, path, files, archive = row
-    candidate = hf_url(entry, revision, archive or path, tree=kind in ('colmap', 'cameras') and not archive)
-    matched = False
-    archive_probe = None
-    member_probe = None
-    if archive:
-        archive_probe = next((probe for probe in result.get('probes', []) if probe.get('url') == candidate), None)
-        if archive_probe:
-            member_probe = next((probe for probe in archive_probe.get('probes', []) if probe.get('path') == path and probe.get('format')), None)
-            matched = archive_probe.get('modelDirectory') == path or member_probe is not None
-    elif kind in ('colmap', 'cameras'):
-        matched = result.get('modelDirectory') == path and result.get('revision') == revision
-    else:
-        matched = candidate == result.get('loadUrl') or any(probe.get('url') == candidate and probe.get('format')
-                                                           for probe in result.get('probes', []))
-    companion_sample = False
-    metadata_sample = False
-    if not matched and not archive and kind in ('colmap', 'cameras', 'camera-scene', 'splat-scene'):
-        for role, value in (files or {}).items():
-            if role.startswith('asset:') and hf_url(entry, revision, value) == result.get('loadUrl'):
-                candidate = result['loadUrl']
-                companion_sample = matched = True
-                break
-    if not matched and not archive and kind == 'camera-scene':
-        for role, value in (files or {}).items():
-            if role.startswith('metadata:') and hf_url(entry, revision, value) == result.get('loadUrl'):
-                candidate = result['loadUrl']
-                metadata_sample = matched = True
-                break
-    if not matched or entry['status'] == 'unsupported_content':
-        return None, FORMATS.get(kind, '.' + kind)
-    proof = dict(entry.get('verification', {}))
-    # Source-level opening restrictions and viewer links are not individual proof.
-    proof.pop('opening', None)
-    proof.pop('viewerUrl', None)
-    proof['statusLabel'] = entry['statusLabel']
-    imported = result.get('viewerImport', {})
-    proof['scope'] = 'This recorded model or file only. Other collection entries, source photos, and masks have separate evidence.'
-    matching_probe = member_probe or archive_probe or next((probe for probe in result.get('probes', []) if probe.get('url') == candidate), {})
-    format_name = AUDIT_FORMATS.get(matching_probe.get('format'), FORMATS.get(kind, '.' + kind))
-    if companion_sample:
-        proof['sampleScope'] = 'companion_asset'
-        proof['scope'] = 'Only the linked companion model file was checked. The scene cameras, reconstruction, remaining assets, source photos, and masks need their own checks.'
-        format_name = FORMATS.get(kind, 'Scene assets listed') + ' · ' + format_name
-    elif metadata_sample:
-        proof['scope'] = 'Only the linked camera metadata file was checked. The remaining scene assets, source photos and masks need their own checks.'
-    elif kind == 'colmap':
-        format_name = 'COLMAP'
-    required = [candidate]
-    if kind == 'colmap' and not archive and not companion_sample:
-        required = [hf_url(entry, revision, value) for role, value in (files or {}).items() if role in ('cameras', 'images', 'points3d')]
-    browser = {check['url']: check for check in result.get('browserChecks', [])}
-    if required and all(browser.get(url, {}).get('delivery') == 'browser_readable' for url in required):
-        proof['delivery'] = 'browser_readable'
-    elif any(url in browser and browser[url].get('delivery') != 'browser_readable' for url in required):
-        proof['delivery'] = next(browser[url]['delivery'] for url in required if url in browser and browser[url].get('delivery') != 'browser_readable')
-    else:
-        proof['delivery'] = 'gated' if entry.get('access') == 'gated' else 'server_readable'
-    original_import = imported.get('sourceUrl') == candidate
-    unsupported = matching_probe.get('format') in ('spz_v4', 'zstd_wrapped_splat', 'geometry_conversion', 'camera_metadata')
-    if unsupported:
-        proof['level'] = 'conversion_needed'
-        proof['statusLabel'] = 'Conversion needed'
-        proof['summary'] = f'{format_name} needs conversion or a compatible importer in the released viewer.'
-    elif imported and not original_import or candidate != result.get('loadUrl'):
-        proof['level'] = 'header_checked'
-        proof['statusLabel'] = 'Format headers checked'
-        proof['summary'] = f'{format_name} identified from this model’s original header. Complete loading and rendering remain unverified.'
-    elif original_import and imported.get('status') == 'passed':
-        proof['summary'] = f'{format_name} sample opened in ColmapView {proof.get("viewerVersion", "the released viewer")}. Other assets, photos and masks remain unverified.'
-        if companion_sample:
-            proof['statusLabel'] = 'Companion asset opened; scene unverified'
-            proof['summary'] = 'The linked companion asset opened in the viewer. Scene cameras, original photos, masks and complete-scene export remain unverified.'
-    if entry.get('access') == 'gated' or proof['delivery'] == 'gated':
-        proof['delivery'] = 'gated'
-        proof['statusLabel'] = 'Access required'
-        proof['opening'] = {'status': 'access_required', 'summary': 'Obtain access and download the original file on Hugging Face before attempting local import. Direct gated loading is not qualified.'}
-    elif archive:
-        proof['opening'] = {'status': 'extraction_required', 'summary': 'Extract this exact model or file from its archive before attempting to load it. Archive byte access does not establish a working direct model link.'}
-        member_import = result.get('extractedMemberImport', {})
-        if member_import.get('path') == path and member_import.get('status') == 'passed' and member_import.get('sourceUrl') == candidate:
-            proof['statusLabel'] = 'Extracted file opened; extraction required'
-            proof['summary'] = 'This original extracted member imported in the released viewer through a controlled same-origin response. Direct archive loading, source cameras, photos and masks are not qualified by that check.'
-        elif not unsupported:
-            proof['statusLabel'] = 'Member headers checked; extraction required'
-            proof['summary'] = f'{format_name} identified at this exact path inside the archive. Extract it before attempting import; complete loading remains unverified.'
-    elif original_import and imported.get('status') == 'failed':
-        proof['opening'] = {'status': 'load_failed', 'summary': 'This exact sampled file failed in the released viewer. See its retained decoder or import error.'}
-    if entry.get('viewerUrl') and entry.get('access') != 'gated' and not proof.get('opening') and proof['delivery'] == 'browser_readable' and candidate.rstrip('/') == result.get('loadUrl', '').rstrip('/') and not archive and not unsupported and not companion_sample:
-        proof['viewerUrl'] = entry['viewerUrl']
-    return proof, format_name
-
-
 def _check_asset_size(name, size):
     if size > MAX_ASSET_BYTES:
         raise ValueError(f'Catalog asset {name} is {size} bytes; Worker limit is {MAX_ASSET_BYTES} bytes')
@@ -269,8 +216,8 @@ def build(root=Path('.')):
     names_document = json.loads(names_bytes) if names_bytes else {'schemaVersion': 1, 'names': {}}
     share_names = names_document.get('names', {})
     if (names_document.get('schemaVersion') != 1 or not isinstance(share_names, dict)
-            or any(not re.fullmatch(r'data-[a-f0-9]{24}', key) or not isinstance(value, str)
-            or not re.fullmatch(r'[A-Z][a-z]{2,13}[A-Z][a-z]{2,13}', value) for key, value in share_names.items())
+            or any(not re.fullmatch(DATA_ID_REGEX, key) or not isinstance(value, str)
+            or not re.fullmatch(SHARE_NAME_REGEX, value) for key, value in share_names.items())
             or len(set(value.lower() for value in share_names.values())) != len(share_names)):
         raise ValueError('Invalid or duplicated catalog share names')
     audit = {row['sourceId']: row for row in read(root / 'data/dataset-audit.json')['results']}
@@ -381,32 +328,7 @@ def build(root=Path('.')):
     matched_native = set()
     published_reviews = []
     excluded = {row['sourceId'] for row in [*catalog['entries'], *audit.values()] if is_access_restricted(row)}
-    generation = hashlib.sha256((root / 'data/catalog.json').read_bytes() + registry_bytes + names_bytes
-                                + (root / 'data/dataset-audit.json').read_bytes() + policy_bytes + verified_bytes + native_bytes + photo_bytes + content_bytes + manifest_bytes + routing_bytes + Path(__file__).read_bytes()
-                                + Path(__file__).with_name('scene_qualification.py').read_bytes()
-                                + Path(__file__).with_name('scene_photos.py').read_bytes()
-                                + Path(__file__).with_name('scene_contents.py').read_bytes()
-                                + Path(__file__).with_name('photo_sources.py').read_bytes()
-                                + Path(__file__).with_name('source_paths.py').read_bytes()
-                                + Path(__file__).with_name('scene_datasets.py').read_bytes()
-                                + Path(__file__).with_name('scene_manifests.py').read_bytes()
-                                + video_bytes + Path(__file__).with_name('video_frames.py').read_bytes()
-                                + mapping_bytes + Path(__file__).with_name('video_frame_mappings.py').read_bytes()
-                                + Path(__file__).with_name('photo_routing.py').read_bytes()
-                                + archive_bytes + decision_bytes
-                                + Path(__file__).with_name('archive_routing.py').read_bytes()
-                                + Path(__file__).with_name('photo_decisions.py').read_bytes()
-                                + splat_bytes + classification_bytes + Path(__file__).with_name('splat_routing.py').read_bytes()
-                                + repair_bytes + b''.join(review['body'] for review in source_repairs.values())
-                                + Path(__file__).with_name('source_pair_repairs.py').read_bytes()
-                                + Path(__file__).with_name('individual-listings.mjs').read_bytes()
-                                + Path(__file__).with_name('catalog-publication.mjs').read_bytes()
-                                + (Path(__file__).parent.parent / 'build/catalog.mjs').read_bytes()
-                                + (Path(__file__).parent.parent / 'build/discovery-orders.mjs').read_bytes()
-                                + (Path(__file__).parents[2] / 'src/shared/individual-assets.json').read_bytes()
-                                + (Path(__file__).parents[2] / 'src/shared/discovery.ts').read_bytes()
-                                + (Path(__file__).parents[2] / 'src/shared/individual-catalog.ts').read_bytes()
-                                + history_bytes + Path(__file__).with_name('scene_discovery.py').read_bytes()).hexdigest()
+    generation = compute_generation(root)
     output = root / 'public/hub/datasets/individual'
     if (output / 'manifests').is_symlink():
         raise ValueError('Manifest output must be a regular generated directory')
@@ -661,7 +583,7 @@ def build(root=Path('.')):
             pack.append(item)
             selected_kind = ('splat-scene' if proof.get('sceneManifest', {}).get('frameGeometry', {}).get('role') == 'splat'
                              else 'colmap' if kind == 'cameras' and proof.get('sceneManifest', {}).get('counts', {}).get('points', 0) > 0 else kind)
-            kind_name = 'Gaussian splat' if kind == 'ply' and format_name == 'Gaussian PLY' else KIND_LABELS.get(selected_kind, '3D geometry')
+            kind_name = 'Gaussian splat' if kind == 'ply' and format_name == 'Gaussian PLY' else KIND_LABELS.get(selected_kind, DEFAULT_KIND_LABEL)
             counts[kind_name] += 1
             levels[level] += 1
             deliveries[delivery] += 1

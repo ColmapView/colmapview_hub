@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { discoveryLayout, prepareDiscoveryOrders, writeDiscoveryOrder } from '../scripts/build/discovery-orders.mjs';
 import { catalogRenderer } from '../scripts/build/renderer.mjs';
+import { workerModules } from '../scripts/lib/hub-database.mjs';
 
-const render = await catalogRenderer();
+const render = { ...(await catalogRenderer()), ...(await workerModules(['individual-data'])) };
 const { FEED_SHARD_SIZE: span, INDIVIDUAL_PAGE_SIZE: size, MAX_FEED_SHARDS: maxParts } = render;
 const origin = 'https://example.org';
 const seed = '12abcdeffedcba98';

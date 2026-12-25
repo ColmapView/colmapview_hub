@@ -1,12 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { individualListingSummary } from './individual-listings.mjs';
 
-/** Keep in sync with is_access_restricted in build_individual_catalog.py.
- * Both consumers run the same publication-policy fixtures. */
+const { accessRestriction } = JSON.parse(readFileSync(new URL('../../src/shared/catalog-constants.json', import.meta.url), 'utf8'));
+
+/** Shared policy with is_access_restricted in build_individual_catalog.py via catalog-constants.json. */
 export function isAccessRestricted(entry) {
   if (entry.private === true) return true;
-  if (entry.gatedPublicListing === true && entry.sourceId?.startsWith('hf:') && (entry.access === 'gated' || entry.gated)) return false;
-  return entry.access === 'gated' || Boolean(entry.gated) || entry.delivery === 'gated'
-    || entry.verification?.delivery === 'gated' || entry.verification?.opening?.status === 'access_required';
+  const { hfPrefix, gatedAccess, accessRequiredStatus } = accessRestriction;
+  if (entry.gatedPublicListing === true && entry.sourceId?.startsWith(hfPrefix) && (entry.access === gatedAccess || entry.gated)) return false;
+  return entry.access === gatedAccess || Boolean(entry.gated) || entry.delivery === gatedAccess
+    || entry.verification?.delivery === gatedAccess || entry.verification?.opening?.status === accessRequiredStatus;
 }
 
 /** Research inputs remain complete. Only this projection is published. */

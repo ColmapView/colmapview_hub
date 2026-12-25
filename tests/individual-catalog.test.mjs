@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { catalogRenderer } from '../scripts/build/renderer.mjs';
+import { workerModules } from '../scripts/lib/hub-database.mjs';
 import { applyIndividualListings } from '../scripts/catalog/individual-listings.mjs';
 import { applyDatasetLabels } from '../scripts/catalog/dataset-labels.mjs';
 
-const render = await catalogRenderer();
+const render = { ...(await catalogRenderer()), ...(await workerModules(['individual-data'])) };
 
 test('static gallery exports are reproducible and use the single public root', () => {
   const index = { schemaVersion: 1, generation: 'a'.repeat(64), total: 1, sources: [], kinds: {}, levels: {}, photos: {}, contents: {} };

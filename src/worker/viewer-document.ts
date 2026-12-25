@@ -1,3 +1,4 @@
+import { readBoundedStream } from './http';
 import type { HubLocation } from './pages';
 import { isLoopbackOrigin } from './validation';
 
@@ -18,21 +19,12 @@ export async function viewerDocument(env: Env, location: HubLocation, viewerUrl:
     await upstream.body?.cancel();
     throw new Error('Viewer document unavailable');
   }
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
-  const parts: string[] = [];
-  let length = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > MAX_DOCUMENT_BYTES) throw new Error('Viewer document exceeds the reader bound');
-      parts.push(decoder.decode(value, { stream: true }));
-    }
-    parts.push(decoder.decode());
-  } finally { await reader.cancel(); reader.releaseLock(); }
-  const template = parts.join('');
+  const bytes = await readBoundedStream(upstream.body, MAX_DOCUMENT_BYTES, {
+    cancelOnDone: true,
+    onEmpty: () => new Error('Viewer document unavailable'),
+    onExceed: () => new Error('Viewer document exceeds the reader bound'),
+  });
+  const template = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   if (!/<meta\s+name=["']colmapview-hub-launch["']\s+content=["']1["']\s*\/?>/i.test(template) || !/<\/head>/i.test(template)) {
     throw new Error('Deployed viewer does not support short-address launches');
   }

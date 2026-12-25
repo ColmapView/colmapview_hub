@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+
+const catalogConstants = JSON.parse(readFileSync(new URL('../../src/shared/catalog-constants.json', import.meta.url), 'utf8'));
+
 /** Public catalog aliases reserve the same keys as upload shares. Never overwrite a collision. */
-export const namePattern = /^[A-Z][a-z]{2,13}[A-Z][a-z]{2,13}$/;
-export const datasetPattern = /^data-[a-f0-9]{24}$/;
+export const namePattern = new RegExp(catalogConstants.shareNameRegex);
+export const datasetPattern = new RegExp(catalogConstants.dataIdRegex);
 
 export function validateNames(value) {
   if (value.schemaVersion !== 1 || !value.names || typeof value.names !== 'object' || Array.isArray(value.names)) throw new Error('Invalid catalog name registry');

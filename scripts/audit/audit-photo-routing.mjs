@@ -1,13 +1,11 @@
 // Offline operator audit of pinned inventories and bounded model responses.
 // No source requests or catalog edits: a separate validator publishes reviews.
-import { build } from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { binaryPoseHeaders, completeTextPrefix, photoRoutingInventory } from './photo-routing-records.mjs';
+import { loadViewerExports, readViewerRevision } from './viewer-bridge.mjs';
 
 const { values } = parseArgs({ options: {
   input: { type: 'string' }, output: { type: 'string' }, 'viewer-root': { type: 'string', default: '../colmap-webview' },
@@ -15,35 +13,24 @@ const { values } = parseArgs({ options: {
 } });
 if (!values.input || !values.output) throw new Error('Required: --input prepared-inventory.json --output reviews.json');
 const viewer = resolve(values['viewer-root']), scratch = resolve(values.scratch);
-const viewerCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: viewer, encoding: 'utf8' }).trim();
-if (!/^[a-f0-9]{40}$/.test(viewerCommit)
-    || execFileSync('git', ['status', '--porcelain', '--', 'src'], { cwd: viewer, encoding: 'utf8' }).trim()) {
-  throw new Error('Audit requires committed viewer dependencies');
-}
-const viewerVersion = JSON.parse(await readFile(resolve(viewer, 'package.json'), 'utf8')).version;
+const { viewerCommit, viewerVersion } = await readViewerRevision(viewer, { requireClean: true });
 await mkdir(scratch, { recursive: true });
-const bundle = resolve(scratch, 'viewer-tools.mjs');
-const exports = {
-  'src/dataset/nativeMedia.ts': ['prepareNativeMedia', 'rememberNativeMediaSource'],
-  'src/dataset/nativeMediaPaths.ts': ['NativeMediaPathIndex'],
-  'src/parsers/cameras.ts': ['parseCamerasBinary', 'parseCamerasText'],
-  'src/parsers/images.ts': ['parseImagesBinary', 'parseImagesText'],
-  'src/utils/imageMappingCsvResolver.ts': ['parseImageMappingCsv'],
-  'src/dataset/importers/sourcePaths.ts': ['imageResourceUrl'],
-  'src/utils/imageFileLookupPolicy.ts': ['isAuxiliaryImagePath', 'isDatasetMaskImagePath'],
-  'src/hooks/urlLoaderManifestFetch.ts': ['fetchManifestColmapFiles'],
-  'src/utils/manifestValidation.ts': ['validateColmapManifest'],
-};
-await build({ stdin: { contents: Object.entries(exports).map(([file, names]) =>
-  `export {${names}} from ${JSON.stringify(resolve(viewer, file))};`).join('\n'), resolveDir: viewer, loader: 'ts' },
-  bundle: true, platform: 'node', format: 'esm', outfile: bundle,
-  plugins: [{ name: 'offline-only', setup(b) {
-    b.onResolve({ filter: /fetchDatasetResource$/ }, () => ({ path: 'transport', namespace: 'audit' }));
-    b.onLoad({ filter: /.*/, namespace: 'audit' }, () => ({ contents:
-      'export const fetchDatasetResource=()=>{throw new Error("Unexpected network read in offline audit")};export const fetchDatasetRequest=fetchDatasetResource;', loader: 'js' }));
-  } }],
+const api = await loadViewerExports({
+  viewerRoot: viewer,
+  outfile: resolve(scratch, 'viewer-tools.mjs'),
+  transport: 'offline-throw',
+  exports: {
+    'src/dataset/nativeMedia.ts': ['prepareNativeMedia', 'rememberNativeMediaSource'],
+    'src/dataset/nativeMediaPaths.ts': ['NativeMediaPathIndex'],
+    'src/parsers/cameras.ts': ['parseCamerasBinary', 'parseCamerasText'],
+    'src/parsers/images.ts': ['parseImagesBinary', 'parseImagesText'],
+    'src/utils/imageMappingCsvResolver.ts': ['parseImageMappingCsv'],
+    'src/dataset/importers/sourcePaths.ts': ['imageResourceUrl'],
+    'src/utils/imageFileLookupPolicy.ts': ['isAuxiliaryImagePath', 'isDatasetMaskImagePath'],
+    'src/hooks/urlLoaderManifestFetch.ts': ['fetchManifestColmapFiles'],
+    'src/utils/manifestValidation.ts': ['validateColmapManifest'],
+  },
 });
-const api = await import(pathToFileURL(bundle).href);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;

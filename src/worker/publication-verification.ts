@@ -1,4 +1,5 @@
 import { publicationSource, type SourceVerification } from '../shared/publication';
+import { readBoundedStream } from './http';
 import { InputError, isObject } from './validation';
 
 const JSON_LIMIT = 256 * 1024;
@@ -6,24 +7,12 @@ const unavailable = () => new InputError('The source could not be checked. Try a
 
 /** Stop at a fixed byte budget, including when a server ignores Range or Content-Length. */
 export async function boundedBytes(response: Response, limit: number, prefix = false): Promise<Uint8Array> {
-  const reader = response.body?.getReader();
-  if (!reader) throw unavailable();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  try {
-    while (length <= limit) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!prefix && length + value.length > limit) throw new InputError('This source needs review before listing.', 422);
-      const part = value.subarray(0, limit - length);
-      chunks.push(part); length += part.length;
-      if (prefix && length === limit) break;
-    }
-  } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
-  const result = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
-  return result;
+  return readBoundedStream(response.body, limit, {
+    prefix,
+    cancelOnDone: true,
+    onEmpty: unavailable,
+    onExceed: () => new InputError('This source needs review before listing.', 422),
+  });
 }
 
 const trustedHfHost = (host: string) => host === 'huggingface.co' || host.endsWith('.hf.co');

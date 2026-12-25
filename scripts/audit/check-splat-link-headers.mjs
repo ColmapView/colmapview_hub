@@ -1,20 +1,20 @@
 /** Bounded, resumable public header audit. No whole Gaussian models are downloaded. */
-import { build } from 'esbuild';
 import { mkdir, readFile, appendFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { loadViewerExports } from './viewer-bridge.mjs';
 
 const { values } = parseArgs({ options: { plan: { type: 'string', default: '.tmp/splat-link-audit-20261025/plan.json' },
   output: { type: 'string', default: '.tmp/splat-link-audit-20261025/headers.ndjson' },
   'viewer-root': { type: 'string', default: '../colmap-webview' } } });
 const plan = JSON.parse(await readFile(values.plan)), viewer = resolve(values['viewer-root']);
 const scratch = resolve(values.output, '..'); await mkdir(scratch, { recursive: true });
-const outfile = resolve(scratch, 'ply-classification.mjs');
-await build({ stdin: { contents: `export { classifyPlyHeaderText, getPlyHeaderVertexCount } from ${JSON.stringify(resolve(viewer, 'src/parsers/plyPointCloud.ts'))};`,
-  loader: 'ts', resolveDir: viewer }, outfile, bundle: true, platform: 'node', format: 'esm' });
-const { classifyPlyHeaderText, getPlyHeaderVertexCount } = await import(pathToFileURL(outfile).href);
+const { classifyPlyHeaderText, getPlyHeaderVertexCount } = await loadViewerExports({
+  viewerRoot: viewer,
+  outfile: resolve(scratch, 'ply-classification.mjs'),
+  exports: { 'src/parsers/plyPointCloud.ts': ['classifyPlyHeaderText', 'getPlyHeaderVertexCount'] },
+});
 const key = asset => [plan.sources[asset.source].sourceId, plan.sources[asset.source].revision, asset.archive, asset.path].join('\0');
 const checked = new Map();
 try { for (const line of (await readFile(values.output, 'utf8')).split('\n').filter(Boolean)) { const row = JSON.parse(line); checked.set(row.key, row); } }

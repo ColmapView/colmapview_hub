@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
-import { catalogSummaries, cleanupCatalog, protectCatalog, synchronizeCatalog } from '../src/worker/catalog-store';
+import { catalogSummaries } from '../src/worker/catalog-store';
+import { cleanupCatalog, protectCatalog, synchronizeCatalog } from '../scripts/lib/catalog-store.mjs';
 import type { CatalogSummary } from '../src/shared/catalog';
 
 const summary = (ordinal: number): CatalogSummary => ({ id: `data-${ordinal.toString(16).padStart(24, '0')}`,

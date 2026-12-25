@@ -6,7 +6,10 @@ export const MAX_REQUEST_BYTES = 128 * 1024;
 export const MAX_RECORD_BYTES = 192 * 1024;
 export const MAX_WORDLIST_BYTES = 1024 * 1024;
 export const ID_PATTERN = /^[A-Z][a-z]{2,13}[A-Z][a-z]{2,13}(?:-(?:L)?[A-Za-z0-9_-]{16})?$/;
+export const DATASET_ID_PATTERN = /^data-[a-f0-9]{24}$/;
 export const isListedId = (id: string) => /-L[A-Za-z0-9_-]{16}$/.test(id);
+export const hasControlCharacters = (value: string): boolean =>
+  [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
 export type LinkAccess = 'public' | 'private';
 /** ColmapView's production viewers; the first is the one whose pages the Hub links to. */
 export const VIEWER_ORIGINS: readonly string[] = ['https://colmapview.opsiclear.com', 'https://colmapview.github.io'];

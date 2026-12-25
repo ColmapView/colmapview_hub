@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.2 — 2026-12-24
+
+- Separate Worker runtime from build/deploy helpers: move pure HTML renderers, postings codec, and unified CSP builder (`src/shared/csp.ts`) into `src/shared/` so `scripts/build/renderer.mjs` bundles only `src/shared/`, move D1 catalog writers to `scripts/lib/catalog-store.mjs`, move OpsiClear homepage generation to `scripts/build/catalog.mjs`, and respect the active `HubLocation` on catalog entry pages.
+- Split `src/client/individual-catalog.ts` into modular controllers, share SVG icon shapes, card metadata, filter choice builders (fixing `localeCompare('en')` vs `.sort()` drift), and `IndividualIndex` header checks across client and worker, extract `src/shared/evidence-validation.ts` and `src/worker/http.ts`, and remove dead `item_evidence()` from catalog projection.
+- Share Python/TS catalog constants via `src/shared/catalog-constants.json`, compute catalog `generation` deterministically via directory globbing instead of a manual file list, and unify audit viewer bundling in `scripts/audit/viewer-bridge.mjs`.
+
 ## 0.21.1 — 2026-12-24
 
 - Reduce Workers Static Assets from 14,227 files (158.2 MiB) to 10,690 uploaded files (125.6 MiB): move `component-audit.*` out of `public/` to `.tmp/audits/`, shard `tokens/*.json` on 2 hex nibbles (256 files instead of 2,647), reduce prepared discovery `orders/` to 64 buckets (192 files instead of 768) with legacy seed folding, and exclude production-unused `summaries/*.jsonl` via `public/.assetsignore`.

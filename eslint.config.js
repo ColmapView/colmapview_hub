@@ -7,7 +7,7 @@ import tseslint from 'typescript-eslint';
 const projectPath = file => relative(import.meta.dirname, file).split(sep).join('/');
 const buildScripts = 'scripts/{build,catalog,lib}/**/*.{js,mjs}';
 // Operator commands that open D1 are neither build entry points nor offline helpers.
-const databaseTools = ['scripts/catalog/assign-share-names.mjs', 'scripts/lib/hub-database.mjs'];
+const databaseTools = ['scripts/catalog/assign-share-names.mjs', 'scripts/lib/catalog-store.mjs', 'scripts/lib/hub-database.mjs'];
 const offlineMessage = 'Keep builds offline. Run network audits, D1 operations and deployment separately.';
 
 const runtimeImports = {

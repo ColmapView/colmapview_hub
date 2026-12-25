@@ -1,4 +1,6 @@
-import { ID_PATTERN, LOOPBACK_HOSTS, SECRET_PATTERN, SHARE_PATH, VIEWER_ORIGINS } from '../shared/model';
+import { ID_PATTERN, SECRET_PATTERN, SHARE_PATH, VIEWER_ORIGINS } from '../shared/model';
+import { contentSecurityPolicy } from '../shared/csp';
+import { isDocumentNavigation as isNavigation, jsonResponse as json } from './http';
 import type { CardRecord, LinkMetadata, LinkRecord, Ownership } from '../shared/model';
 import { clientIdentity, deriveLongId, deriveShortId, equalHashes, equalSecrets, hash } from './crypto';
 import { MAX_MISSES, REFUSAL_FLOOR_MS, VERIFIED_BOT_MAX_MISSES } from './guard';
@@ -25,10 +27,6 @@ type View = 'card' | 'preview' | 'manage';
 
 function html(body: string, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers } });
-}
-
-function json(value: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 }
 
 const redirect = (target: string, status: 302 | 307 | 308) => new Response(null, { status, headers: { Location: target } });
@@ -61,14 +59,6 @@ function blocked(location: HubLocation, api: boolean, seconds: number): Response
   const headers = { 'Retry-After': String(seconds) };
   return api ? json({ error: 'Too many attempts. Try again later.' }, 429, headers)
     : html(blockedPage(location, Math.ceil(seconds / 60)), 429, headers);
-}
-
-function contentSecurityPolicy(local: boolean, analytics = false): string {
-  const frames = [...VIEWER_ORIGINS, ...(local ? LOOPBACK_HOSTS.map(host => `http://${host}:*`) : [])];
-  const tag = analytics ? ' https://www.googletagmanager.com' : '';
-  const collection = analytics ? ' https://*.google-analytics.com' : '';
-  return ["default-src 'none'", `script-src 'self'${tag}`, "style-src 'self'", `img-src 'self'${tag}${collection}`, "font-src 'self'",
-    `frame-src ${frames.join(' ')}`, `connect-src 'self'${tag}${collection}`, "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 }
 
 const CSP = contentSecurityPolicy(false);
@@ -207,7 +197,7 @@ async function lookup(request: Request, env: Env, location: HubLocation, url: UR
   if (!record && !dataset) return failure(location, false, 404);
   // Open browser navigations directly; non-navigation fetches still provide social preview metadata.
   // This runs after the same lookup guard as previews and management pages.
-  const navigation = request.headers.get('Sec-Fetch-Dest') === 'document' || request.headers.get('Sec-Fetch-Mode') === 'navigate';
+  const navigation = isNavigation(request);
   const vary = { Vary: 'Sec-Fetch-Dest, Sec-Fetch-Mode' };
   if (dataset) {
     if (!navigation && target?.redirect) return redirect(`${location.origin}${SHARE_PATH}/${target.key}${url.search}`, 308);
@@ -259,12 +249,12 @@ function decodeId(value: string): string {
 
 /** Public catalog aliases use bounded built assets, with the same lookup cooldown as share links. */
 async function datasetResponse(request: Request, env: Env, location: HubLocation, entry: CatalogEntry): Promise<Response> {
-  if (request.headers.get('Sec-Fetch-Dest') === 'document' || request.headers.get('Sec-Fetch-Mode') === 'navigate') {
+  if (isNavigation(request)) {
     const target = entry.openUrl && (entry.viewerUrl || entry.candidateViewerUrl);
     if (target && isCatalogOpenUrl(target)) return location.viewerHost
       ? redirect(preferredViewerUrl(target, location.viewerHost), 302) : viewerDocument(env, location, target);
   }
-  return html(catalogEntryPage(entry, false, location.viewerHost), 200, { Vary: 'Sec-Fetch-Dest, Sec-Fetch-Mode' });
+  return html(catalogEntryPage(entry, false, location.viewerHost, location), 200, { Vary: 'Sec-Fetch-Dest, Sec-Fetch-Mode' });
 }
 
 async function lookupDataset(request: Request, env: Env, location: HubLocation, code: string, validPath: boolean): Promise<Response> {

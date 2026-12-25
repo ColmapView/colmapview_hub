@@ -5,12 +5,10 @@ import { InputError, isObject, parseCreateInput, readBoundedJson } from './valid
 import { publicationEnabled, verifyPublicationChallenge } from './publication-turnstile';
 import { verifyPublicationSource } from './publication-verification';
 import { isSourceVerification, type PublicationRecord, type SharedDataset, type SharedDatasetPage } from '../shared/publication';
-import { ID_PATTERN, MAX_PREVIEW_BYTES, MAX_RECORD_BYTES, SHARE_PATH, isListedId } from '../shared/model';
+import { hasControlCharacters, ID_PATTERN, MAX_PREVIEW_BYTES, MAX_RECORD_BYTES, SHARE_PATH, isListedId } from '../shared/model';
+import { jsonResponse } from './http';
 import type { HubLocation } from './pages';
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-});
 export const pendingPublicationKey = (id: string) => `pending-publications/${id}.json`;
 export const sharedFeedCacheKey = (base: string, cursor?: string) => `${base}/api/publications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`;
 
@@ -24,12 +22,12 @@ async function storedSubmission(env: Env, key: string): Promise<Record<string, u
 }
 
 export function publicationConfiguration(env: Env): Response {
-  return json({ enabled: publicationEnabled(env), ...(publicationEnabled(env) ? { siteKey: env.HUB_TURNSTILE_SITE_KEY } : {}) });
+  return jsonResponse({ enabled: publicationEnabled(env), ...(publicationEnabled(env) ? { siteKey: env.HUB_TURNSTILE_SITE_KEY } : {}) });
 }
 
 /** Public discovery queries the verified listing index, never unlisted or pending entries. */
 export async function sharedDatasets(env: Env, cursor?: string, inlinePreview = false): Promise<SharedDatasetPage> {
-  if (cursor && (cursor.length > 2048 || [...cursor].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))) throw new InputError('Invalid page cursor.');
+  if (cursor && (cursor.length > 2048 || hasControlCharacters(cursor))) throw new InputError('Invalid page cursor.');
   // Keyset cursors are scoped to the verified public namespace and bounded page size.
   const selected = await hubStorage.list(env.HUB_DB, { namespace: 'listed', limit: 4, verifiedOnly: true, includeMetadata: true, ...(cursor ? { cursor } : {}) });
   const entries = await Promise.all(selected.objects.map(async object => {
@@ -69,7 +67,7 @@ export async function submitPublication(request: Request, env: Env, location: Hu
   const card = { viewerUrl: input.viewerUrl, title: input.title, description: input.description, thumbnailBase64: input.thumbnailBase64,
     ...(input.license ? { license: input.license } : {}), ...(input.assets ? { assets: input.assets } : {}) };
   const fingerprint = await hash(metadataFingerprint(card));
-  const result = (published: boolean) => json(published ? { status: 'published', id, shareUrl: `${location.origin}${SHARE_PATH}/${id}`,
+  const result = (published: boolean) => jsonResponse(published ? { status: 'published', id, shareUrl: `${location.origin}${SHARE_PATH}/${id}`,
     // Older viewers validate this exact API receipt. Current viewers normalize it to /hub/.
     catalogUrl: `${location.base}/datasets/#shared-datasets` } : { status: 'pending', id, message: 'Submitted for review. It will appear on Hub after its source is verified.' }, published ? 201 : 202);
   const previous = await storedSubmission(env, recordKey(id));
@@ -100,11 +98,11 @@ export async function sharedDatasetResponse(env: Env, location: HubLocation, ctx
   if (cursor && cursor.length > 2048) throw new InputError('Invalid page cursor.');
   // Fresh row checks bind the pixels to a currently verified public opt-in.
   // Private/unlisted preview routes retain their existing cross-site protections.
-  if (inlinePreview) return json(await sharedDatasets(env, cursor, true));
+  if (inlinePreview) return jsonResponse(await sharedDatasets(env, cursor, true));
   const key = sharedFeedCacheKey(location.base, cursor);
   const cached = await caches.default.match(key);
   if (cached) return new Response(cached.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-  const response = json(await sharedDatasets(env, cursor));
+  const response = jsonResponse(await sharedDatasets(env, cursor));
   const saved = response.clone(); saved.headers.set('Cache-Control', 'public, max-age=5');
   ctx.waitUntil(caches.default.put(key, saved));
   return response;

@@ -1,10 +1,9 @@
 /** Bind checked Gaussian headers to exact published model selections. Operator-only network work. */
-import { build } from 'esbuild';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { loadViewerExports } from './viewer-bridge.mjs';
 
 const scratch=resolve('.tmp/splat-link-audit-20261025'), viewer=resolve('../colmap-webview');
 await mkdir(scratch,{recursive:true});
@@ -15,17 +14,18 @@ const fresh=new Map((await readFile(resolve(scratch,'headers.ndjson'),'utf8')).t
 for(const row of JSON.parse(await readFile(resolve(scratch,'raw-headers.json'),'utf8')))
   fresh.set([row.sourceId,row.revision,null,row.path].join('\0'),row);
 const positions=JSON.parse(await readFile(resolve(scratch,'raw-position-associations.json'),'utf8'));
-const exports={
-  'src/hooks/urlLoaderPolicy.ts':['createDefaultManifest'],
-  'src/hooks/urlLoaderColmapDiscovery.ts':['withDiscoveredColmapPaths'],
-  'src/types/manifest.ts':['ColmapManifestSchema'],
-  'src/types/cameraDatasetManifest.ts':['CameraDatasetManifestSchema'],
-};
-const moduleFile=resolve(scratch,'viewer-manifest-tools.mjs');
-await build({stdin:{contents:Object.entries(exports).map(([file,names])=>`export {${names}} from ${JSON.stringify(resolve(viewer,file))};`).join('\n'),resolveDir:viewer,loader:'ts'},
-  outfile:moduleFile,bundle:true,platform:'node',format:'esm',define:{'import.meta.env':'{}'},
-  plugins:[{name:'anonymous-operator-transport',setup(b){b.onResolve({filter:/fetchDatasetResource$/},()=>({path:'transport',namespace:'audit'}));b.onLoad({filter:/.*/,namespace:'audit'},()=>({contents:'export const fetchDatasetResource=(url,timeout,init)=>fetch(url,init); export const fetchDatasetRequest=fetchDatasetResource;',loader:'js'}));}}]});
-const tools=await import(pathToFileURL(moduleFile).href);
+const tools = await loadViewerExports({
+  viewerRoot: viewer,
+  outfile: resolve(scratch, 'viewer-manifest-tools.mjs'),
+  transport: 'raw-fetch',
+  define: { 'import.meta.env': '{}' },
+  exports: {
+    'src/hooks/urlLoaderPolicy.ts': ['createDefaultManifest'],
+    'src/hooks/urlLoaderColmapDiscovery.ts': ['withDiscoveredColmapPaths'],
+    'src/types/manifest.ts': ['ColmapManifestSchema'],
+    'src/types/cameraDatasetManifest.ts': ['CameraDatasetManifestSchema'],
+  },
+});
 const hash=body=>createHash('sha256').update(body).digest('hex');
 const key=(source,path)=>[source.sourceId,source.revision,null,path].join('\0');
 const fileUrl=(source,path)=>`https://huggingface.co/datasets/${source.sourceId.slice(3)}/resolve/${source.revision}/${path.split('/').map(encodeURIComponent).join('/')}`;

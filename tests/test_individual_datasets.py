@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from scripts.audit.prepare_individual_datasets import individual_records, group_components
-from scripts.catalog.build_individual_catalog import build, can_open_scene, hf_url, identity, is_access_restricted, item_evidence, retained_scene_selection, reviewed_scene_exclusions, tokens
+from scripts.catalog.build_individual_catalog import build, can_open_scene, hf_url, identity, is_access_restricted, retained_scene_selection, reviewed_scene_exclusions, tokens
 from scripts.catalog.scene_qualification import REQUIRED_CHECKS, apply_calibration_review, apply_source_integrity_review, native_evidence, native_launch_manifest, native_scene_reviews, qualified_evidence, verified_scene_reviews, verified_source_entry
 from scripts.catalog.sampled_individuals import supplement_rows
 from scripts.catalog.scene_datasets import MAX_SCENE_FILE_LINKS, scene_records, named_variant_groups
@@ -570,24 +570,6 @@ class IndividualDatasetsTests(unittest.TestCase):
         self.assertEqual(details[('colmap', scene[0][1], None)]['listedAssets'], 9)
         self.assertEqual(json.dumps(rows), original)
 
-    def test_a_companion_import_is_evidence_without_a_camera_scene_viewer_launch(self):
-        url = 'https://huggingface.co/datasets/owner/data/resolve/abc/scene/colmap.ply'
-        entry = {'sourceId': 'hf:owner/data', 'access': 'public', 'status': 'audited_header_checked',
-                 'statusLabel': 'Sample opened in viewer', 'viewerUrl': 'https://colmapview.opsiclear.com/?url=' + url,
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable'}}
-        result = {'loadUrl': url, 'probes': [{'url': url, 'format': 'point_cloud_ply'}],
-                  'viewerImport': {'sourceUrl': url, 'status': 'passed'},
-                  'browserChecks': [{'url': url, 'delivery': 'browser_readable'}]}
-        scene = ['camera-scene', 'scene', {'metadata:cameras.npz': 'scene/cameras.npz', 'asset:ply': 'scene/colmap.ply'}, None]
-        proof, _ = item_evidence(entry, scene, 'abc', result)
-        self.assertNotIn('viewerUrl', proof)
-        self.assertEqual(proof['sampleScope'], 'companion_asset')
-        self.assertFalse(can_open_scene(entry, scene, proof))
-        self.assertEqual(proof['statusLabel'], 'Companion asset opened; scene unverified')
-        self.assertIn('Scene cameras', proof['summary'])
-        self.assertIn('Only the linked companion', proof['scope'])
-        self.assertIsNone(item_evidence(entry, ['camera-scene', 'other', {'asset:ply': 'other/colmap.ply'}, None], 'abc', result)[0])
-
     def test_explicit_coordinate_variant_review_keeps_one_scene_without_cross_container_merges(self):
         rows = [['colmap', root + '/triangulated_model', {'cameras': root + '/triangulated_model/cameras.bin'}, None]
                 for root in ['colmap/scene', 'colmap_centered/scene']]
@@ -674,17 +656,6 @@ class IndividualDatasetsTests(unittest.TestCase):
         self.assertNotIn('data/Hourglass.stl', scene[2].values())
         self.assertIn('point_cloud/iteration_1/point_cloud.ply', scene[2].values())
 
-    def test_exact_camera_metadata_conversion_evidence_survives_scene_grouping(self):
-        url = 'https://huggingface.co/datasets/owner/data/resolve/abc/bonsai/transforms_train.json'
-        entry = {'sourceId': 'hf:owner/data', 'access': 'public', 'status': 'audited_conversion_needed', 'statusLabel': 'Conversion needed',
-                 'verification': {'level': 'conversion_needed', 'delivery': 'server_readable', 'summary': 'Needs conversion.'}}
-        result = {'loadUrl': url, 'probes': [{'url': url, 'format': 'camera_metadata'}]}
-        scene = ['camera-scene', 'bonsai', {'metadata:train': 'bonsai/transforms_train.json'}, None]
-        proof, _ = item_evidence(entry, scene, 'abc', result)
-        self.assertEqual(proof['level'], 'conversion_needed')
-        self.assertIn('Only the linked camera metadata', proof['scope'])
-        self.assertNotIn('viewerUrl', proof)
-
     def test_colmap_components_are_one_scene_and_gaussian_components_stay_with_it(self):
         paths = self.model('DTU/scan55') + ['DTU/scan55/inside_gaussians.ply', 'DTU/scan55/surface_gaussians.ply',
                                              'DTU/scan55/images/photo.jpg', 'DTU/scan55/masks/photo.png']
@@ -721,88 +692,8 @@ class IndividualDatasetsTests(unittest.TestCase):
         rows = individual_records(['scene/cameras.bin', 'scene/images.bin', 'other/transforms.json'])
         self.assertEqual({row[0] for row in rows}, {'cameras', 'camera-metadata'})
 
-    def test_a_successful_source_sample_never_qualifies_a_sibling_scene(self):
-        entry = {'sourceId': 'hf:owner/data', 'status': 'audited_header_checked', 'statusLabel': 'Sample opened in viewer',
-                 'viewerUrl': 'https://colmapview.opsiclear.com/?url=sample',
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable', 'summary': 'Sample opened'}}
-        result = {'modelDirectory': 'first/sparse/0', 'revision': 'abc', 'loadUrl': 'https://huggingface.co/datasets/owner/data/tree/abc/first/sparse/0',
-                  'browserChecks': [{'url': 'https://huggingface.co/datasets/owner/data/resolve/abc/first/sparse/0/cameras.bin', 'delivery': 'browser_readable'}]}
-        self.assertIsNone(item_evidence(entry, ['colmap', 'second/sparse/0', {}, None], 'abc', result)[0])
-        proof, _ = item_evidence(entry, ['colmap', 'first/sparse/0', {'cameras': 'first/sparse/0/cameras.bin'}, None], 'abc', result)
-        self.assertEqual(proof['viewerUrl'], entry['viewerUrl'])
-
-    def test_a_viewer_import_does_not_promote_other_header_samples_to_rendered(self):
-        entry = {'sourceId': 'hf:owner/data', 'status': 'audited_header_checked', 'statusLabel': 'Sample opened in viewer',
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable', 'summary': 'Sample opened'}}
-        result = {'viewerImport': {'sourceUrl': 'https://huggingface.co/datasets/owner/data/resolve/abc/first.ply'},
-                  'probes': [{'url': 'https://huggingface.co/datasets/owner/data/resolve/abc/second.ply', 'format': 'gaussian_ply'}]}
-        proof, format_name = item_evidence(entry, ['ply', 'second.ply', None, None], 'abc', result)
-        self.assertEqual(proof['statusLabel'], 'Format headers checked')
-        self.assertEqual(format_name, 'Gaussian PLY')
-        self.assertNotIn('viewerUrl', proof)
-        self.assertEqual(proof['delivery'], 'server_readable')
-
-    def test_an_unsupported_codec_does_not_inherit_another_files_native_status(self):
-        entry = {'sourceId': 'hf:owner/data', 'status': 'audited_header_checked', 'statusLabel': 'Format headers checked',
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable'}}
-        result = {'loadUrl': 'https://huggingface.co/datasets/owner/data/resolve/abc/legacy.spz',
-                  'probes': [{'url': 'https://huggingface.co/datasets/owner/data/resolve/abc/new.spz', 'format': 'spz_v4'}]}
-        proof, _ = item_evidence(entry, ['spz', 'new.spz', None, None], 'abc', result)
-        self.assertEqual(proof['level'], 'conversion_needed')
-        self.assertEqual(proof['delivery'], 'server_readable')
-
-    def test_archive_header_evidence_is_specific_to_the_model_inside_the_archive(self):
-        entry = {'sourceId': 'hf:owner/data', 'status': 'audited_header_checked', 'statusLabel': 'Format headers checked', 'verification': {'level': 'header_checked'}}
-        result = {'probes': [{'url': 'https://huggingface.co/datasets/owner/data/resolve/abc/a.zip', 'modelDirectory': 'first/sparse/0'}]}
-        self.assertIsNone(item_evidence(entry, ['colmap', 'second/sparse/0', {}, 'a.zip'], 'abc', result)[0])
-
     def test_dataset_search_normalizes_accents_and_path_separators(self):
         self.assertEqual(tokens('NGS/DTU_scan55 Gaussian-PLY café'), {'ngs', 'dtu', 'scan55', 'gaussian', 'ply', 'cafe'})
-
-    def test_gated_exact_file_cannot_inherit_an_anonymous_viewer_link(self):
-        url = 'https://huggingface.co/datasets/owner/data/resolve/abc/airplane.ply'
-        entry = {'sourceId': 'hf:owner/data', 'access': 'gated', 'status': 'audited_header_checked', 'statusLabel': 'Format headers checked',
-                 'viewerUrl': 'https://colmapview.opsiclear.com/?url=' + url,
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable'}}
-        result = {'loadUrl': url, 'probes': [{'url': url, 'format': 'point_cloud_ply'}],
-                  'browserChecks': [{'url': url, 'delivery': 'browser_readable'}]}
-        proof, _ = item_evidence(entry, ['ply', 'airplane.ply', None, None], 'abc', result)
-        self.assertEqual(proof['statusLabel'], 'Access required')
-        self.assertEqual(proof['delivery'], 'gated')
-        self.assertNotIn('viewerUrl', proof)
-
-    def test_archive_member_header_and_extracted_import_are_not_direct_archive_proof(self):
-        url = 'https://huggingface.co/datasets/owner/data/resolve/abc/a.zip'
-        entry = {'sourceId': 'hf:owner/data', 'access': 'public', 'status': 'audited_header_checked', 'statusLabel': 'Extract archive before loading',
-                 'verification': {'level': 'header_checked', 'delivery': 'browser_readable', 'opening': {'status': 'extraction_required'}}}
-        result = {'loadUrl': url, 'probes': [{'url': url, 'probes': [{'path': 'models/airplane.ply', 'format': 'point_cloud_ply'}]}],
-                  'browserChecks': [{'url': url, 'delivery': 'browser_readable'}]}
-        proof, format_name = item_evidence(entry, ['ply', 'models/airplane.ply', None, 'a.zip'], 'abc', result)
-        self.assertEqual(format_name, 'XYZ point-cloud PLY')
-        self.assertEqual(proof['opening']['status'], 'extraction_required')
-        self.assertIn('Member headers', proof['statusLabel'])
-        self.assertNotIn('viewerUrl', proof)
-        self.assertIsNone(item_evidence(entry, ['ply', 'models/other.ply', None, 'a.zip'], 'abc', result)[0])
-        result['extractedMemberImport'] = {'path': 'models/airplane.ply', 'sourceUrl': url, 'status': 'passed'}
-        proof, _ = item_evidence(entry, ['ply', 'models/airplane.ply', None, 'a.zip'], 'abc', result)
-        self.assertIn('Extracted file opened', proof['statusLabel'])
-        self.assertIn('controlled same-origin', proof['summary'])
-        self.assertNotIn('viewerUrl', proof)
-
-    def test_exact_failed_file_and_sibling_header_retain_distinct_opening_requirements(self):
-        first = 'https://huggingface.co/datasets/owner/data/resolve/abc/failed.ply'
-        other = 'https://huggingface.co/datasets/owner/data/resolve/abc/other.ply'
-        entry = {'sourceId': 'hf:owner/data', 'access': 'public', 'status': 'audited_header_checked', 'statusLabel': 'Sample failed to load',
-                 'viewerUrl': 'https://colmapview.opsiclear.com/?url=' + first,
-                 'verification': {'level': 'header_checked', 'opening': {'status': 'load_failed'}}}
-        result = {'loadUrl': first, 'viewerImport': {'sourceUrl': first, 'status': 'failed'},
-                  'probes': [{'url': first, 'format': 'point_cloud_ply'}, {'url': other, 'format': 'point_cloud_ply'}]}
-        failed, _ = item_evidence(entry, ['ply', 'failed.ply', None, None], 'abc', result)
-        sibling, _ = item_evidence(entry, ['ply', 'other.ply', None, None], 'abc', result)
-        self.assertEqual(failed['opening']['status'], 'load_failed')
-        self.assertNotIn('viewerUrl', failed)
-        self.assertNotIn('opening', sibling)
-        self.assertEqual(sibling['statusLabel'], 'Format headers checked')
 
     def test_positive_archive_header_additions_preserve_existing_ids_and_never_invent_siblings(self):
         result = {'sourceId': 'hf:owner/data', 'revision': 'abc', 'probes': [
