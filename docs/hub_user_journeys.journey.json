@@ -1,0 +1,320 @@
+{
+  "title": "Spatial Hub User Journeys",
+  "journeys": [
+    {
+      "id": "hub-catalog-browse",
+      "title": "Browse, search, filter, and open catalog scenes",
+      "stage": "Discovery",
+      "persona": "Spatial Hub Visitor",
+      "precondition": "Hub catalog index and public packs are deployed",
+      "outcome": "Visitor finds a verified scene and opens or retries its catalog entry",
+      "state_vars": [
+        { "name": "query_ready", "kind": "bool", "initial": false },
+        { "name": "results_loaded", "kind": "bool", "initial": false },
+        { "name": "entry_opened", "kind": "bool", "initial": false }
+      ],
+      "invariants": [
+        {
+          "id": "catalog_open_requires_results",
+          "kind": "safety",
+          "expr": "entry_opened == false or results_loaded == true"
+        }
+      ],
+      "steps": [
+        {
+          "id": "enter-query",
+          "label": "Enter search query",
+          "stage": "Discovery",
+          "touchpoint": "#individual-search",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "mutates_state": true,
+          "effects": "query_ready = true",
+          "branches": [
+            {
+              "to": "fetch-results",
+              "label": "Submit query",
+              "branch_kind": "happy_path"
+            }
+          ],
+          "substeps": [
+            {
+              "id": "focus-form",
+              "label": "Focus and submit catalog search form",
+              "stage": "Discovery",
+              "touchpoint": "form",
+              "channel": "web_ui",
+              "visibility": "frontstage"
+            },
+            {
+              "id": "toggle-compact",
+              "label": "Switch compact filter controls",
+              "stage": "Discovery",
+              "touchpoint": "compact",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            },
+            {
+              "id": "clear-active-filter",
+              "label": "Remove an active filter chip",
+              "stage": "Discovery",
+              "touchpoint": "filtersDom.activeFiltersEl",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "fetch-results",
+          "label": "Load matching catalog results",
+          "stage": "Discovery",
+          "touchpoint": "#catalog-results",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "external_call": true,
+          "guard": "query_ready == true",
+          "effects": "results_loaded = true",
+          "substeps": [
+            {
+              "id": "autoload-toggle",
+              "label": "Toggle automatic scroll loading",
+              "stage": "Discovery",
+              "touchpoint": "#catalog-autoload",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            },
+            {
+              "id": "load-more",
+              "label": "Load next catalog page",
+              "stage": "Discovery",
+              "touchpoint": "Load more",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            },
+            {
+              "id": "prev-page",
+              "label": "Return to previous catalog page",
+              "stage": "Discovery",
+              "touchpoint": "#catalog-prev",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            },
+            {
+              "id": "shared-more",
+              "label": "Expand community shared datasets",
+              "stage": "Discovery",
+              "touchpoint": "button[data-shared-more]",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            }
+          ],
+          "branches": [
+            {
+              "to": "open-scene",
+              "label": "Results ready",
+              "branch_kind": "happy_path"
+            },
+            {
+              "to": "retry-entry",
+              "label": "Catalog fetch fails",
+              "branch_kind": "system_error"
+            }
+          ]
+        },
+        {
+          "id": "retry-entry",
+          "label": "Retry failed catalog entry load",
+          "stage": "Discovery",
+          "touchpoint": "#catalog-entry-retry",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "external_call": true,
+          "branches": [
+            {
+              "to": "fetch-results",
+              "label": "Retry succeeded",
+              "branch_kind": "retry"
+            },
+            {
+              "to": "open-scene",
+              "label": "Retries exhausted (fallback error state)",
+              "branch_kind": "drop_off",
+              "drop_off": true
+            }
+          ]
+        },
+        {
+          "id": "open-scene",
+          "label": "Open scene detail or viewer link",
+          "stage": "Discovery",
+          "touchpoint": "link",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "guard": "results_loaded == true",
+          "effects": "entry_opened = true",
+          "outcome": "Verified scene opens with provenance preserved"
+        }
+      ]
+    },
+    {
+      "id": "hub-share-playback-and-delete",
+      "title": "Play shared scene and delete owned share link",
+      "stage": "Share Management",
+      "persona": "Share Owner",
+      "precondition": "A published short share link exists in D1",
+      "outcome": "Visitor plays scene or owner deletes share only with valid secret",
+      "state_vars": [
+        { "name": "scene_played", "kind": "bool", "initial": false },
+        { "name": "secret_verified", "kind": "bool", "initial": false },
+        { "name": "deleted", "kind": "bool", "initial": false }
+      ],
+      "invariants": [
+        {
+          "id": "delete_requires_secret",
+          "kind": "safety",
+          "expr": "deleted == false or secret_verified == true"
+        }
+      ],
+      "steps": [
+        {
+          "id": "play-share",
+          "label": "Open share in ColmapView viewer",
+          "stage": "Share Management",
+          "touchpoint": "#play",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "effects": "scene_played = true",
+          "substeps": [
+            {
+              "id": "document-interactions",
+              "label": "Handle card, keyboard, and usage tracking delegates",
+              "stage": "Share Management",
+              "touchpoint": "document",
+              "channel": "web_ui",
+              "visibility": "backstage"
+            }
+          ]
+        },
+        {
+          "id": "submit-delete",
+          "label": "Verify management secret and delete share",
+          "stage": "Share Management",
+          "touchpoint": "#delete-link",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "mutates_state": true,
+          "external_call": true,
+          "effects": "secret_verified = true; deleted = true",
+          "outcome": "Share record removed from D1 storage"
+        }
+      ]
+    },
+    {
+      "id": "hub-theme-and-privacy-consent",
+      "title": "Adjust theme and manage analytics privacy consent",
+      "stage": "Preferences",
+      "persona": "Spatial Hub Visitor",
+      "precondition": "Hub page is loaded in browser",
+      "outcome": "Theme and analytics preferences reflect explicit visitor choice",
+      "state_vars": [
+        { "name": "consent_decided", "kind": "bool", "initial": false },
+        { "name": "analytics_enabled", "kind": "bool", "initial": false }
+      ],
+      "invariants": [
+        {
+          "id": "analytics_requires_consent",
+          "kind": "safety",
+          "expr": "analytics_enabled == false or consent_decided == true"
+        }
+      ],
+      "steps": [
+        {
+          "id": "switch-theme",
+          "label": "Toggle Hub light or dark theme",
+          "stage": "Preferences",
+          "touchpoint": "#hub-theme",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "mutates_state": true,
+          "optional": true,
+          "substeps": [
+            {
+              "id": "system-media",
+              "label": "Follow OS color-scheme media preference",
+              "stage": "Preferences",
+              "touchpoint": "media",
+              "channel": "web_ui",
+              "visibility": "backstage",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "open-consent",
+          "label": "Open analytics privacy settings dialog",
+          "stage": "Preferences",
+          "touchpoint": "[data-analytics-trigger]",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "substeps": [
+            {
+              "id": "settings-panel",
+              "label": "Open settings menu trigger",
+              "stage": "Preferences",
+              "touchpoint": "#analytics-settings",
+              "channel": "web_ui",
+              "visibility": "frontstage"
+            },
+            {
+              "id": "choice-keydown",
+              "label": "Navigate consent choice with keyboard",
+              "stage": "Preferences",
+              "touchpoint": "#analytics-choice",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "id": "record-consent",
+          "label": "Record explicit analytics consent",
+          "stage": "Preferences",
+          "touchpoint": "#analytics-allow",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "mutates_state": true,
+          "effects": "consent_decided = true; analytics_enabled = true",
+          "substeps": [
+            {
+              "id": "decline-consent",
+              "label": "Decline analytics collection",
+              "stage": "Preferences",
+              "touchpoint": "#analytics-decline",
+              "channel": "web_ui",
+              "visibility": "frontstage",
+              "mutates_state": true,
+              "effects": "consent_decided = true; analytics_enabled = false"
+            }
+          ]
+        },
+        {
+          "id": "close-consent",
+          "label": "Close analytics dialog",
+          "stage": "Preferences",
+          "touchpoint": "#analytics-close",
+          "channel": "web_ui",
+          "visibility": "frontstage",
+          "guard": "consent_decided == true",
+          "outcome": "Saved theme and privacy preferences remain active"
+        }
+      ]
+    }
+  ]
+}

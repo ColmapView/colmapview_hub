@@ -28,5 +28,6 @@
     "hfPrefix": "hf:",
     "gatedAccess": "gated",
     "accessRequiredStatus": "access_required"
-  }
+  },
+  "individualPageSize": 24
 }

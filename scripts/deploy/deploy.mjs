@@ -13,7 +13,7 @@ import { cleanupCatalog, protectCatalog, synchronizeCatalog } from '../lib/catal
 import { openHubDatabase } from '../lib/hub-database.mjs';
 import { preparePromotionBackup } from '../operations/backup.mjs';
 import { checkHub as monitorHub } from '../operations/monitor.mjs';
-import { lockWorktree, withDeploymentLock } from './locks.mjs';
+import { lockWorktree, withDeploymentLock } from '../lib/deployment-locks.mjs';
 import { readPublic, retainFrontendAssets } from './retain-frontend-assets.mjs';
 
 function cleanCommit() {

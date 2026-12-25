@@ -12,7 +12,7 @@ import { isVideoFrameMappingEvidence, type VideoFrameMappingEvidence } from './v
 import { isPhotoRoutingEvidence, photoRoutingUrlMatches } from './photo-routing';
 import type { PhotoRoutingEvidence } from './photo-routing';
 import { isArchiveRoutingEvidence, type ArchiveRoutingEvidence } from './archive-routing';
-import type { FeedSelection, PartitionedDiscovery } from './discovery';
+import type { FeedSelection, PartitionedDiscovery } from './discovery-types';
 import { CATALOG_SHARE_NAME } from './dataset-share';
 import { VIDEO_CAPTURE_LABELS } from './video-capture';
 import catalogConstants from './catalog-constants.json';
@@ -96,7 +96,7 @@ export function individualDatasetOptions(sources: IndividualSource[], selected: 
   }
   return [...options].sort(([, a], [, b]) => a.label.localeCompare(b.label, 'en')).map(([value, option]) => ({ value, label: `${option.label} (${option.count.toLocaleString('en-US')})` }));
 }
-export const INDIVIDUAL_PAGE_SIZE = 24;
+export const INDIVIDUAL_PAGE_SIZE = catalogConstants.individualPageSize;
 
 export function isIndividualIndexHeader(
   value: unknown,

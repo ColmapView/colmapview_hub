@@ -1,11 +1,9 @@
-import { INDIVIDUAL_PAGE_SIZE, type IndividualIndex, type IndividualSource } from './individual-catalog';
+import catalogConstants from './catalog-constants.json';
+import { FEED_MODES, type DiscoveryAsset, type DiscoveryRow, type FeedMode, type FeedSelection, type PartitionedDiscovery } from './discovery-types';
+import type { IndividualIndex, IndividualSource } from './individual-catalog';
 
-export const FEED_MODES = ['discover', 'random', 'new'] as const;
-export type FeedMode = typeof FEED_MODES[number];
-/** Model evidence tier, preview availability, UTC day first catalogued (0 = unknown). */
-export type DiscoveryRow = [tier: number, preview: number, firstSeen: number];
-export interface DiscoveryAsset { schemaVersion: 1; generation: string; rows: DiscoveryRow[] }
-export interface FeedSelection { mode: FeedMode; seed: string }
+export { FEED_MODES };
+export type { DiscoveryAsset, DiscoveryRow, FeedMode, FeedSelection, PartitionedDiscovery };
 export const PREPARED_FEED_BUCKETS = 64;
 export const feedBucket = (seed: string) =>
   (Number.parseInt(seed.slice(0, 2), 16) % PREPARED_FEED_BUCKETS).toString(16).padStart(2, '0');
@@ -21,16 +19,9 @@ export const feedMode = (value: string | null): FeedMode => FEED_MODES.find(mode
 
 // A page never straddles files. Even at the last permitted ordinal the JSON
 // (9,216 five-digit numbers, commas and header) fits comfortably within 64 KiB.
-export const FEED_SHARD_SIZE = INDIVIDUAL_PAGE_SIZE * 384;
+export const FEED_SHARD_SIZE = catalogConstants.individualPageSize * 384;
 export const MAX_FEED_SHARDS = 8;
 export const MAX_FEED_SHARD_BYTES = 64 * 1024;
-
-export interface PartitionedDiscovery {
-  schemaVersion: 2; file: 'feed.json'; prepared: true;
-  shardSize: number; shardCount: number;
-  /** Digests of the validated permutation's exact files, indexed by mode, seed byte and range. */
-  sha256: Record<FeedMode, string[][]>;
-}
 
 export function isDiscoveryIndex(index: IndividualIndex): boolean {
   const discovery = index.discovery;

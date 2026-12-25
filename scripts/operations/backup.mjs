@@ -5,7 +5,7 @@ import { lstat, mkdtemp, readdir, readFile, realpath, rename, rm, rmdir, unlink,
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { withDeploymentLock } from '../deploy/locks.mjs';
+import { withDeploymentLock } from '../lib/deployment-locks.mjs';
 import { hubBinding, openHubDatabase } from '../lib/hub-database.mjs';
 
 const root = resolve(import.meta.dirname, '../..');

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21.3 — 2026-12-24
+
+- Move `scripts/deploy/locks.mjs` to `scripts/lib/deployment-locks.mjs`, eliminating all 3 `scripts/deploy` ↔ `scripts/operations` dependency cycle warnings and the last bidirectional subsystem pair.
+- Extract `src/shared/discovery-types.ts` and move `individualPageSize` (`24`) into `src/shared/catalog-constants.json`, eliminating the `discovery.ts` ↔ `individual-catalog.ts` cycle (`0` runtime file SCCs, `0` ontological contradictions via `umlxx`).
+- Add formally modeled, Z3-verified `docs/hub_user_journeys.journey.json` covering all 31 Hub UI entrypoints (`100.0%` coverage, `0` unbacked steps).
+
 ## 0.21.2 — 2026-12-24
 
 - Separate Worker runtime from build/deploy helpers: move pure HTML renderers, postings codec, and unified CSP builder (`src/shared/csp.ts`) into `src/shared/` so `scripts/build/renderer.mjs` bundles only `src/shared/`, move D1 catalog writers to `scripts/lib/catalog-store.mjs`, move OpsiClear homepage generation to `scripts/build/catalog.mjs`, and respect the active `HubLocation` on catalog entry pages.
